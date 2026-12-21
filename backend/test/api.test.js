@@ -75,6 +75,11 @@ test("Anonymous delivery, authorization and moderation", async (t) => {
   await bot("delivery", { id, ok: true }, 204);
   assert.equal((await owner("get", "messages")).body.total, 0);
   await bot("report", { actor, id, reason: "spam" }, 404);
+  const reaction = { id, actor: profile.actor, emoji: "👍" };
+  await bot("reaction", { ...reaction, actor }, 404);
+  await bot("reaction", { ...reaction, emoji: "bad" }, 400);
+  assert.equal((await bot("reaction", reaction)).body.chat, actor);
+  await bot("reaction", reaction, 409);
   assert.deepEqual((await bot("archive", { actor })).body.items, []);
   const archive = (await bot("archive", { actor: profile.actor })).body.items;
   assert.equal(archive[0]._id, id);

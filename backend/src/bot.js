@@ -100,6 +100,28 @@ bot.post("/archive", async (req, res) => {
     .lean();
   res.json({ items: rows.slice(0, 3), more: rows.length > 3 });
 });
+bot.post("/reaction", async (req, res) => {
+  const data = parse(
+    { actor, id, emoji: z.enum(["❤️", "😂", "👍", "😮", "😢"]) },
+    req.body,
+  );
+  const r = routeFor(data.id, data.actor);
+  await available(data.actor);
+  limit("react" + data.actor, 10, 60);
+  const message = await Message.findOne({
+    _id: data.id,
+    delivered: true,
+    isReported: false,
+  }).select("content");
+  check(
+    message && !(await User.exists({ telegramId: r.from, isBlocked: true })),
+    404,
+    "expired",
+  );
+  check(!r.reacted, 409, "reacted");
+  r.reacted = true;
+  res.json({ chat: r.from, preview: message.content.slice(0, 90) });
+});
 bot.post("/reply", async (req, res) => {
   const data = parse(
     { actor, id, content: z.string().trim().min(1).max(4096) },

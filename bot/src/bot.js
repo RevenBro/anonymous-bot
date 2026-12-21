@@ -1,6 +1,7 @@
 import { Telegraf, Markup } from "telegraf";
 const button = Markup.button.callback;
 const keyboard = Markup.inlineKeyboard;
+const reactions = ["❤️", "😂", "👍", "😮", "😢"];
 const menu = keyboard([
   [button("📥 Xabarlar arxivi", "archive")],
   [button("🔗 Mening anonim havolam", "link")],
@@ -12,6 +13,7 @@ const help =
 const about =
   "Bot yuboruvchining profilini ko‘rsatmaydi. Shaxsiy ma’lumot yozmang. Shikoyat qilingan xabarlarni moderatorlar o‘qishi mumkin.";
 const errors = {
+  reacted: "Bu xabarga allaqachon munosabat bildirgansiz.",
   expired: "Javob muddati tugagan yoki javob allaqachon yuborilgan.",
   offline: "Bot vaqtincha ishlamayapti.",
   blocked: "Hisobingiz bloklangan.",
@@ -151,6 +153,20 @@ export function createBot(token, name, post) {
   bot.action(/^(help|about)$/, (ctx) =>
     ctx.reply(ctx.match[1] === "help" ? help : about, menu),
   );
+  bot.action(/^react:([a-f0-9]{24}):([0-4])$/, async (ctx) => {
+    const emoji = reactions[Number(ctx.match[2])];
+    const { chat, preview } = await post("/reaction", {
+      actor: ctx.state.actor,
+      id: ctx.match[1],
+      emoji,
+    });
+    await ctx.telegram.sendMessage(
+      chat,
+      emoji + " Xabaringizga munosabat bildirildi.\n\n«" + preview + "»",
+      { protect_content: true, link_preview_options: { is_disabled: true } },
+    );
+    return ctx.reply(emoji + " Munosabatingiz yuborildi.");
+  });
   bot.action(/^reply:([a-f0-9]{24})$/, (ctx) => {
     sessions.set(ctx.state.actor, {
       id: ctx.match[1],
@@ -206,6 +222,9 @@ export function createBot(token, name, post) {
           : "📨 Yangi anonim xabar oldingiz!\n\n") + msg.content,
         {
           ...keyboard([
+            reactions.map((emoji, i) =>
+              button(emoji, "react:" + msg.id + ":" + i),
+            ),
             [button("↩️ Javob berish", "reply:" + msg.id)],
             [button("🚩 Shikoyat qilish", "report:" + msg.id)],
           ]),
