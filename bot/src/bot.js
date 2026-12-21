@@ -1,4 +1,5 @@
 import { Telegraf, Markup } from "telegraf";
+import { personalLink, qr } from "./qr.js";
 import { receivePhoto } from "./photo.js";
 import { payments, purchases } from "./stars.js";
 const button = Markup.button.callback;
@@ -8,7 +9,7 @@ const menu = keyboard([
   [button("💎 Premium", "premium"), button("🎁 Taklif qilish", "invite")],
   [button("🎟 Promokod", "promo")],
   [button("💬 Suhbatlar", "chats"), button("📥 Arxiv", "archive")],
-  [button("🔗 Mening anonim havolam", "link")],
+  [button("🔗 Havolam", "link"), button("🔳 QR-kod", "qr")],
   [button("📤 Havolani ulashish", "share"), button("📊 Statistikam", "stats")],
   [button("ℹ️ Bot haqida", "about"), button("❓ Yordam", "help")],
 ]);
@@ -65,7 +66,12 @@ export function createBot(token, name, post) {
       invite,
       username: ctx.from.username,
     });
-    const link = "https://t.me/" + name + "?start=" + data.code;
+    const link = personalLink(name, data.code);
+    if (action === "qr")
+      return ctx.replyWithPhoto(
+        { source: await qr(link), filename: "anonim-qr.png" },
+        { caption: "💬 Menga anonim xabar yozing!\n\n" + link },
+      );
     if (action === "share")
       return ctx.reply(
         "Havolangizni do‘stlaringizga yuboring:",
@@ -315,7 +321,8 @@ export function createBot(token, name, post) {
       menu,
     ),
   );
-  bot.action(/^(link|stats|share)$/, (ctx) => account(ctx, ctx.match[1]));
+  bot.command("qr", (ctx) => account(ctx, "qr"));
+  bot.action(/^(link|stats|share|qr)$/, (ctx) => account(ctx, ctx.match[1]));
   bot.action(/^(help|about)$/, (ctx) =>
     ctx.reply(ctx.match[1] === "help" ? help : about, menu),
   );
