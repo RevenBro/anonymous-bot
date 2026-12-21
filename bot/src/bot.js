@@ -1,4 +1,5 @@
 import { Telegraf, Markup } from "telegraf";
+import { storyActions } from "./story.js";
 import { personalLink, qr } from "./qr.js";
 import { receivePhoto } from "./photo.js";
 import { payments, purchases } from "./stars.js";
@@ -18,6 +19,8 @@ const help =
 const about =
   "Bot yuboruvchining profilini ko‘rsatmaydi. Shaxsiy ma’lumot yozmang. Shikoyat qilingan xabarlarni moderatorlar o‘qishi mumkin.";
 const errors = {
+  premium: "Bu dizayn Premium uchun. Tariflarni ko‘rish: /premium",
+  noCaption: "Izohsiz suratdan matnli kartochka yaratib bo‘lmaydi.",
   register: "Avval /start orqali shaxsiy havolangizni oling.",
   promo: "Promokod yaroqsiz, muddati tugagan yoki avval ishlatilgan.",
   reacted: "Bu xabarga allaqachon munosabat bildirgansiz.",
@@ -123,6 +126,7 @@ export function createBot(token, name, post) {
     return ctx.reply("🏠 Asosiy menyu\nKerakli bo‘limni tanlang.", menu);
   }
   bot.command("menu", home);
+  storyActions(bot, post, name);
   bot.action(/^join:([A-Za-z0-9_-]{22})$/, (ctx) =>
     account(ctx, null, ctx.match[1]),
   );
@@ -293,7 +297,10 @@ export function createBot(token, name, post) {
         ...keyboard(
           m.isReported
             ? []
-            : [[button("🚩 Shikoyat qilish", "report:" + m._id)]],
+            : [
+                [button("🎨 Stories", "styles:" + m._id)],
+                [button("🚩 Shikoyat qilish", "report:" + m._id)],
+              ],
         ),
       };
       if (m.photoId)
@@ -432,6 +439,7 @@ export function createBot(token, name, post) {
             button(emoji, "react:" + msg.id + ":" + i),
           ),
           [button("↩️ Javob berish", "reply:" + msg.id)],
+          ...(session.id ? [] : [[button("🎨 Stories", "styles:" + msg.id)]]),
           [button("🚩 Shikoyat qilish", "report:" + msg.id)],
         ]),
         protect_content: true,

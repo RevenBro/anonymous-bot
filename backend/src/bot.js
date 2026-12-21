@@ -142,6 +142,32 @@ bot.post("/archive", async (req, res) => {
     days: plan(user).archive,
   });
 });
+bot.post("/story", async (req, res) => {
+  const {
+    actor: who,
+    id: key,
+    design,
+  } = parse({ actor, id, design: z.number().int().min(0).max(32) }, req.body);
+  const { user } = await available(who);
+  check(user, 404, "missing");
+  const tier = plan(user);
+  check(design < 3 || tier.premium, 403, "premium");
+  limit("story" + who, 12, 60);
+  const msg = await Message.findOne({
+    _id: key,
+    recipientId: user._id,
+    delivered: true,
+    isReported: false,
+    createdAt: { $gte: new Date(Date.now() - tier.archive * 86400000) },
+  }).select("content messageType");
+  check(msg, 404, "missing");
+  check(
+    msg.messageType !== "photo" || msg.content !== "📷 Rasm",
+    400,
+    "noCaption",
+  );
+  res.json({ text: msg.content, code: user.referralCode });
+});
 function participant(key, who) {
   const r = routes.get(key);
   check(

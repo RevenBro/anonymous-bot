@@ -73,6 +73,13 @@ test("Anonymous delivery, authorization and moderation", async (t) => {
   const { id } = (await bot("messages", data)).body;
   await bot("messages", data, 429);
   await bot("delivery", { id, ok: true }, 204);
+  const story = { actor: profile.actor, id, design: 0 };
+  assert.deepEqual((await bot("story", story)).body, {
+    text: data.content,
+    code,
+  });
+  await bot("story", { ...story, actor }, 404);
+  await bot("story", { ...story, design: 3 }, 403);
   assert.equal((await owner("get", "messages")).body.total, 0);
   await bot("report", { actor, id, reason: "spam" }, 404);
   const reaction = { id, actor: profile.actor, emoji: "👍" };
@@ -127,6 +134,7 @@ test("Anonymous delivery, authorization and moderation", async (t) => {
   assert.equal(users.items[0].received, 1);
   assert(!JSON.stringify(users).includes("telegramId"));
   const uid = users.items[0]._id;
+  await bot("story", story, 404);
   const pic = (
     await bot("messages", {
       actor: "991",
