@@ -33,8 +33,9 @@ async function start() {
     throw Error();
   for (const signal of ["SIGINT", "SIGTERM"])
     process.once(signal, () => bot.stop(signal));
-  await bot.launch({ allowedUpdates: ["message", "callback_query"] }, () =>
-    console.log("Polling worker ready"),
+  await bot.launch(
+    { allowedUpdates: ["message", "callback_query", "pre_checkout_query"] },
+    () => console.log("Polling worker ready"),
   );
 }
 start().catch(() => {

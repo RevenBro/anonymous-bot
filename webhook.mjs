@@ -29,7 +29,7 @@ export async function setup(port) {
     register: () =>
       bot.telegram.setWebhook(RENDER_EXTERNAL_URL + "/telegram", {
         secret_token: WEBHOOK_SECRET,
-        allowed_updates: ["message", "callback_query"],
+        allowed_updates: ["message", "callback_query", "pre_checkout_query"],
         max_connections: 1,
       }),
     async handler(req, res) {
@@ -46,7 +46,12 @@ export async function setup(port) {
       if (seen.has(id)) return res.sendStatus(200);
       seen.add(id);
       if (seen.size > 5000) seen.delete(seen.values().next().value);
-      await bot.handleUpdate(req.body);
+      try {
+        await bot.handleUpdate(req.body);
+      } catch {
+        seen.delete(id);
+        return res.sendStatus(503);
+      }
       res.sendStatus(200);
     },
   };

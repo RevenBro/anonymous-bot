@@ -191,7 +191,7 @@ export function Reports({ items, run }) {
     </article>
   ));
 }
-export function Settings({ config, admins, promos, run }) {
+export function Settings({ config, admins, promos, billing, run }) {
   const keys = ["maxLength", "maxMessages", "intervalSeconds"];
   function save(e) {
     e.preventDefault();
@@ -264,6 +264,69 @@ export function Settings({ config, admins, promos, run }) {
           <button className="primary justify-self-start">Save settings</button>
         </section>
       </form>
+      <section className="card">
+        <h2>Payment support</h2>
+        <p>
+          Users can read answers in /paysupport. The bot displays the latest
+          five requests.
+        </p>
+        {!billing.tickets.length && <p>No requests yet.</p>}
+        {billing.tickets.map((t) => (
+          <details key={t._id} className="py-2">
+            <summary className="cursor-pointer break-all">
+              {t.answer ? "Answered" : "Open"} · {date(t.createdAt)} ·{" "}
+              {t.account}
+            </summary>
+            <p className="break-all">{t.question}</p>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                run("patch", "/tickets/" + t._id, {
+                  answer: new FormData(e.target).get("answer"),
+                });
+              }}
+            >
+              <label>
+                Answer
+                <textarea
+                  required
+                  maxLength={800}
+                  name="answer"
+                  defaultValue={t.answer}
+                />
+              </label>
+              <button className="primary mt-2">Publish reply</button>
+            </form>
+          </details>
+        ))}
+      </section>
+      <section className="card overflow-auto">
+        <h2>Recent Stars payments</h2>
+        {!billing.orders.length ? (
+          <p>No payments yet.</p>
+        ) : (
+          <table>
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Account</th>
+                <th>Days</th>
+                <th>Stars</th>
+              </tr>
+            </thead>
+            <tbody>
+              {billing.orders.map((o) => (
+                <tr key={o._id}>
+                  <td>{date(o.paidAt)}</td>
+                  <td>{o.account}</td>
+                  <td>{o.days}</td>
+                  <td>{o.stars}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
       <section className="card">
         <h2>Premium promo codes</h2>
         <form

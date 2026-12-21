@@ -1,4 +1,5 @@
 import { Telegraf, Markup } from "telegraf";
+import { payments, purchases } from "./stars.js";
 const button = Markup.button.callback;
 const keyboard = Markup.inlineKeyboard;
 const reactions = ["❤️", "😂", "👍", "😮", "😢"];
@@ -36,6 +37,7 @@ export function createBot(token, name, post) {
     for (const map of [sessions, traffic])
       for (const [k, v] of map) if (v.until < Date.now()) map.delete(k);
   }, 30000).unref();
+  payments(bot, post, sessions);
   bot.use(async (ctx, next) => {
     if (
       ctx.chat?.type !== "private" ||
@@ -94,6 +96,7 @@ export function createBot(token, name, post) {
         "🎁 Sizni Anonim Suhbatga taklif qilishdi. Shaxsiy havola olsangiz, yangi hisob taklif sifatida sanaladi. Ismingiz taklif qilgan odamga ko‘rsatilmaydi.",
         keyboard([[button("Havola olish", "join:" + code.slice(4))]]),
       );
+    if (code === "premium") return premium(ctx);
     if (!code) return account(ctx);
     const data = await post("/open", { actor, code });
     sessions.set(actor, { code, until: Date.now() + 600000 });
@@ -137,12 +140,17 @@ export function createBot(token, name, post) {
         p.archive +
         " kun\n\n💎 Premium bilan kuniga 200 ta xabar va 90 kunlik arxiv. Anonimlik ikkala tarifda ham saqlanadi.",
       keyboard([
+        ...Object.entries(p.prices).map(([days, stars]) => [
+          button(days + " kun · " + stars + " ⭐", "buy:" + days),
+        ]),
         [button("🎟 Promokod", "promo"), button("🎁 Taklif qilish", "invite")],
+        [button("To‘lov bo‘yicha yordam", "support")],
         [button("🏠 Menyu", "home")],
       ]),
     );
   }
   bot.command("premium", premium);
+  purchases(bot, post, sessions);
   bot.action("premium", premium);
   bot.action("invite", async (ctx) => {
     sessions.delete(ctx.state.actor);
@@ -354,6 +362,13 @@ export function createBot(token, name, post) {
       return ctx.reply("Faqat o‘zingiz yozgan matn yoki emoji yuboring.");
     sessions.delete(actor);
     let msg;
+    if (session.ticket) {
+      await post("/support", { actor, question: content });
+      return ctx.reply(
+        "Murojaat adminga yuborildi. Javobni /paysupport orqali tekshiring.",
+        menu,
+      );
+    }
     if (session.promo) {
       const result = await post("/promo", { actor, code: content });
       return ctx.reply(
@@ -403,6 +418,8 @@ export function createBot(token, name, post) {
     return ctx.reply("✅ Xabaringiz yetkazildi!", menu);
   });
   bot.catch(async (e, ctx) => {
+    if (ctx.message?.successful_payment)
+      throw Error("Payment processing failed");
     await ctx
       .reply(
         errors[e.response?.data?.error] ||

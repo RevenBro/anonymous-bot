@@ -27,6 +27,20 @@ export const User = make(
   },
   [{ createdAt: -1 }, { isBlocked: 1 }, { username: 1 }],
 );
+export const Order = make("Order", {
+  account: ref("User"),
+  days: Number,
+  stars: Number,
+  paidAt: Date,
+  charge: { type: String, unique: true, sparse: true },
+  checkout: String,
+  expiresAt: { type: Date, expires: 0 },
+});
+export const Ticket = make(
+  "Ticket",
+  { account: ref("User"), question: String, answer: String },
+  [{ account: 1, createdAt: -1 }],
+);
 export const Message = make(
   "Message",
   {

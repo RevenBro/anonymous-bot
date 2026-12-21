@@ -27,7 +27,12 @@ function Resource({ path, children }) {
     let live = true;
     const request =
       path === "/settings"
-        ? Promise.all([api.get(path), api.get("/admins"), api.get("/promos")])
+        ? Promise.all([
+            api.get(path),
+            api.get("/admins"),
+            api.get("/promos"),
+            api.get("/billing"),
+          ])
         : api.get(path);
     request
       .then((data) => live && set({ key, data }))
@@ -277,8 +282,8 @@ function App() {
             path="/settings"
             element={
               <Resource path="/settings">
-                {([config, admins, promos], run) => (
-                  <Settings {...{ config, admins, promos, run }} />
+                {([config, admins, promos, billing], run) => (
+                  <Settings {...{ config, admins, promos, billing, run }} />
                 )}
               </Resource>
             }

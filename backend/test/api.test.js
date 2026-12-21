@@ -144,6 +144,34 @@ test("Anonymous delivery, authorization and moderation", async (t) => {
   assert.equal(tier.invites, 3);
   assert.equal(tier.daily, 200);
   assert.equal(tier.archive, 90);
+  const invoice = (await bot("invoice", { actor: profile.actor, days: 30 }))
+    .body;
+  assert.equal(invoice.stars, 65);
+  const receipt = {
+    actor: profile.actor,
+    payload: invoice.payload,
+    amount: 65,
+    currency: "XTR",
+  };
+  await bot("checkout", { ...receipt, query: "q", amount: 1 }, 400);
+  await bot("checkout", { ...receipt, query: "q", actor: "711" }, 400);
+  await bot("checkout", { ...receipt, query: "q" }, 204);
+  await bot("checkout", { ...receipt, query: "q2" }, 400);
+  const paid = { ...receipt, charge: "test-only" };
+  const until = (await bot("paid", paid)).body.until;
+  assert.equal(Date.parse(until) - Date.parse(tier.until), 30 * 86400000);
+  assert.equal((await bot("paid", paid)).body.duplicate, true);
+  assert.equal((await bot("plan", { actor: profile.actor })).body.until, until);
+  const [ticket] = (
+    await bot("support", { actor: profile.actor, question: "Help" })
+  ).body;
+  await owner("patch", "tickets/" + ticket._id, { answer: "Done" }, 204);
+  assert.equal(
+    (await bot("support", { actor: profile.actor })).body[0].answer,
+    "Done",
+  );
+  assert.equal((await bot("support", { actor: "711" })).body.length, 0);
+  assert.equal((await owner("get", "billing")).body.orders.length, 1);
   assert.equal(
     (await owner("get", "messages?recipient=" + uid)).body.items[0].content,
     data.content,
@@ -166,6 +194,7 @@ test("Anonymous delivery, authorization and moderation", async (t) => {
   const staff = as(await login("staff", password));
   await staff("get", "settings", undefined, 403);
   await staff("get", "promos", undefined, 403);
+  await staff("get", "billing", undefined, 403);
   await owner("post", "logout", {}, 204);
   await owner("get", "me", undefined, 401);
 });
