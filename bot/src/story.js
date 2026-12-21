@@ -7,7 +7,73 @@ const colors = [
   ["Okean", "#003655", "#03bab0"],
   ["Shafaq", "#a01854", "#ff9350"],
 ];
+const themes = [
+  "Yulduzlar",
+  "To‘lqin",
+  "Mozaika",
+  "Gullar",
+  "Retro",
+  "Tog‘lar",
+];
+const palettes = [
+  ["Yarim tun", "#070d31", "#474593"],
+  ["Zumrad", "#022f3d", "#139578"],
+  ["Anor", "#5b0d37", "#db405c"],
+  ["Qahva", "#331c27", "#b26638"],
+  ["Safir", "#151748", "#116db0"],
+];
 function art(style) {
+  const repeat = (n, fn) => Array.from({ length: n }, (_, i) => fn(i)).join("");
+  switch (Math.floor((style - 3) / 5)) {
+    case 0:
+      return repeat(
+        120,
+        (i) =>
+          `<path transform="translate(${(i * 787) % 1080} ${(i * i * 79) % 1920}) scale(${0.2 + (i % 6) / 5})" fill="white" opacity=".58" d="M0-16Q1-1 12 0Q1 1 0 16Q-1 1-12 0Q-1-1 0-16"/>`,
+      );
+    case 1:
+      return repeat(
+        55,
+        (i) =>
+          `<path d="M-50 ${i * 42 - 155} q320 220 620 0t620 0" fill="none" stroke="white" opacity=".2" stroke-width="${(i % 4) + 1}"/>`,
+      );
+    case 2:
+      return repeat(
+        104,
+        (i) =>
+          `<path transform="translate(${(i % 8) * 140} ${Math.floor(i / 8) * 155})" d="M0 0H140V155Z" fill="white" opacity="${((i * 13) % 8) * 0.027}"/>`,
+      );
+    case 3:
+      return [
+        [40, 80],
+        [1000, 1560],
+        [50, 1890],
+        [1080, 460],
+      ]
+        .map(([x, y]) =>
+          repeat(
+            12,
+            (i) =>
+              `<ellipse cx="0" cy="155" rx="56" ry="135" transform="translate(${x} ${y}) rotate(${i * 30})" fill="white" opacity=".11"/>`,
+          ),
+        )
+        .join("");
+    case 4:
+      return repeat(
+        22,
+        (i) =>
+          `<rect x="${i * 13}" y="${i * 13}" width="${1080 - i * 26}" height="${1920 - i * 26}" rx="170" stroke="#ffe4b7" fill="none" stroke-width="6" opacity="${0.5 - i * 0.022}"/>`,
+      );
+    case 5:
+      return (
+        '<circle cx="880" cy="210" r="115" fill="#fff3c6" opacity=".86"/>' +
+        repeat(
+          5,
+          (i) =>
+            `<path transform="translate(0 ${i * 110})" d="M0 1280L175 1080L440 1390L790 1030L1080 1240V1920H0Z" fill="#090e26" opacity=".19"/>`,
+        )
+      );
+  }
   return Array.from(
     { length: 11 },
     (_, i) =>
@@ -41,7 +107,7 @@ async function label(value, font, width, height, color) {
     .toBuffer({ resolveWithObject: true });
 }
 export async function renderStory(text, link, design) {
-  const [, a, b] = colors[design];
+  const [, a, b] = design < 3 ? colors[design] : palettes[(design - 3) % 5];
   const svg =
     Buffer.from(`<svg width="1080" height="1920" xmlns="http://www.w3.org/2000/svg">
  <defs><linearGradient id="bg" x2="0.8" y2="1"><stop stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs>
@@ -81,9 +147,36 @@ export function storyActions(bot, post, name) {
     const id = ctx.match[1];
     return ctx.reply(
       "Stories uchun dizayn tanlang. Kartochkada xabar matni va shaxsiy QR-kodingiz bo‘ladi. 300 belgidan uzun matn qisqartiriladi. Suratning faqat izohi olinadi. Ulashishdan oldin matnni tekshiring.",
-      Markup.inlineKeyboard(
-        colors.map(([title], i) => [button(title, "story:" + id + ":" + i)]),
-      ),
+      Markup.inlineKeyboard([
+        colors.map(([title], i) => button(title, "story:" + id + ":" + i)),
+        ...[0, 2, 4].map((offset) =>
+          themes
+            .slice(offset, offset + 2)
+            .map((title, i) =>
+              button("💎 " + title, "theme:" + id + ":" + (offset + i)),
+            ),
+        ),
+        [button("🏠 Menyu", "home")],
+      ]),
+    );
+  });
+  bot.action(/^theme:([a-f0-9]{24}):([0-5])$/, async (ctx) => {
+    const { premium } = await post("/plan", { actor: ctx.state.actor });
+    if (!premium)
+      return ctx.reply(
+        "💎 Bu uslub Premium tarifida mavjud.",
+        Markup.inlineKeyboard([[button("Tariflarni ko‘rish", "premium")]]),
+      );
+    const id = ctx.match[1],
+      theme = Number(ctx.match[2]);
+    return ctx.reply(
+      themes[theme] + " · Rang tanlang",
+      Markup.inlineKeyboard([
+        ...palettes.map(([title], i) => [
+          button(title, "story:" + id + ":" + (3 + theme * 5 + i)),
+        ]),
+        [button("⬅️ Dizaynlar", "styles:" + id)],
+      ]),
     );
   });
   bot.action(/^story:([a-f0-9]{24}):(\d{1,2})$/, async (ctx) => {
@@ -98,11 +191,14 @@ export function storyActions(bot, post, name) {
       personalLink(name, data.code),
       design,
     );
-    return ctx.replyWithPhoto(
+    return ctx.replyWithDocument(
       { source, filename: "story.jpg" },
       {
         caption:
           "Stories uchun tayyor · 9:16\nRasmni saqlab, Instagram yoki Telegram hikoyangizga joylang.",
+        ...Markup.inlineKeyboard([
+          [button("🎨 Boshqa dizayn", "styles:" + ctx.match[1])],
+        ]),
       },
     );
   });

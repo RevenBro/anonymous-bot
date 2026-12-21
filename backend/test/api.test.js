@@ -180,6 +180,15 @@ test("Anonymous delivery, authorization and moderation", async (t) => {
   assert.equal(tier.invites, 3);
   assert.equal(tier.daily, 200);
   assert.equal(tier.archive, 90);
+  const extra = (
+    await bot("messages", { actor: "993", code, content: "Hello" })
+  ).body;
+  await bot("delivery", { id: extra.id, ok: true }, 204);
+  assert.equal(
+    (await bot("story", { ...story, id: extra.id, design: 32 })).body.text,
+    "Hello",
+  );
+  await bot("story", { ...story, id: extra.id, design: 33 }, 400);
   const invoice = (await bot("invoice", { actor: profile.actor, days: 30 }))
     .body;
   assert.equal(invoice.stars, 65);

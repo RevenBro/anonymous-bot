@@ -149,7 +149,11 @@ export function createBot(token, name, post) {
         p.maxLength +
         " belgi\nArxiv: " +
         p.archive +
-        " kun\n\n💎 Premium bilan kuniga 200 ta xabar va 90 kunlik arxiv. Anonimlik ikkala tarifda ham saqlanadi.",
+        " kun\nRasmlar: " +
+        (p.premium ? 30 : 3) +
+        " ta/kun\nStories: " +
+        (p.premium ? 33 : 3) +
+        " dizayn\n\n💎 Premium bilan kuniga 200 ta xabar, 30 ta rasm, 90 kunlik arxiv va 30 ta qo‘shimcha Stories dizayni. Anonimlik ikkala tarifda ham saqlanadi.",
       keyboard([
         ...Object.entries(p.prices).map(([days, stars]) => [
           button(days + " kun · " + stars + " ⭐", "buy:" + days),
@@ -324,7 +328,7 @@ export function createBot(token, name, post) {
   bot.help((ctx) =>
     ctx.reply(
       help +
-        "\n/menu — asosiy menyu. /premium — tariflar. Oddiy arxiv 7 kun, Premium arxiv 90 kun.",
+        "\n/menu — asosiy menyu. /premium — tariflar. /qr — shaxsiy QR-kod. Havolangizga kelgan xabar ostidagi 🎨 Stories tugmasi orqali kartochka yarating. Eski xabarlar uchun arxivni oching. Oddiy arxiv 7 kun, Premium arxiv 90 kun.",
       menu,
     ),
   );
