@@ -3,7 +3,7 @@ const button = Markup.button.callback;
 const keyboard = Markup.inlineKeyboard;
 const reactions = ["❤️", "😂", "👍", "😮", "😢"];
 const menu = keyboard([
-  [button("📥 Xabarlar arxivi", "archive")],
+  [button("💬 Suhbatlar", "chats"), button("📥 Arxiv", "archive")],
   [button("🔗 Mening anonim havolam", "link")],
   [button("📤 Havolani ulashish", "share"), button("📊 Statistikam", "stats")],
   [button("ℹ️ Bot haqida", "about"), button("❓ Yordam", "help")],
@@ -104,6 +104,79 @@ export function createBot(token, name, post) {
   }
   bot.command("menu", home);
   bot.action("home", home);
+  async function chats(ctx, before) {
+    const actor = ctx.state.actor;
+    sessions.delete(actor);
+    const { items, more } = await post("/chats", { actor, before });
+    const rows = items.map((m) => [
+      button(
+        (m.turn ? "↩️ " : "⏳ ") + m.preview.replace(/\s+/g, " "),
+        "thread:" + m.id,
+      ),
+    ]);
+    if (more) rows.push([button("Keyingi sahifa", "chats:" + items.at(-1).id)]);
+    rows.push([button("🏠 Asosiy menyu", "home")]);
+    return ctx.reply(
+      (items.length
+        ? "💬 Suhbatlar\n↩️ Javob berishingiz mumkin\n⏳ Javob kutilmoqda"
+        : "Hozircha faol suhbat yo‘q.") +
+        "\n\nSuhbat oxirgi xabardan keyin 24 soatgacha saqlanadi. Server qayta ishga tushsa, suhbat tugaydi.",
+      { ...keyboard(rows), protect_content: true },
+    );
+  }
+  bot.command("chats", (ctx) => chats(ctx));
+  bot.action(/^chats(?::([a-f0-9]{24}))?$/, (ctx) => chats(ctx, ctx.match[1]));
+  bot.action(/^thread:([a-f0-9]{24})$/, async (ctx) => {
+    const actor = ctx.state.actor;
+    sessions.delete(actor);
+    const { items, last, turn } = await post("/thread", {
+      actor,
+      id: ctx.match[1],
+    });
+    const rows = turn
+      ? [
+          [
+            button("↩️ Javob berish", "reply:" + last),
+            button("🚩 Shikoyat", "report:" + last),
+          ],
+        ]
+      : [];
+    rows.push(
+      [button("Suhbatni tugatish", "end:" + last)],
+      [button("⬅️ Suhbatlar", "chats")],
+    );
+    return ctx.reply(
+      "💬 So‘nggi xabarlar\n\n" +
+        items
+          .map((m) => (m.mine ? "Siz" : "Anonim") + " › " + m.text)
+          .join("\n\n"),
+      {
+        ...keyboard(rows),
+        protect_content: true,
+        link_preview_options: { is_disabled: true },
+      },
+    );
+  });
+  bot.action(/^end:([a-f0-9]{24})$/, (ctx) =>
+    ctx.reply(
+      "Suhbat ikkala tomon uchun ham tugaydi. Davom etasizmi?",
+      keyboard([
+        [
+          button("Ha, tugatish", "close:" + ctx.match[1]),
+          button("Yo‘q", "chats"),
+        ],
+      ]),
+    ),
+  );
+  bot.action(/^close:([a-f0-9]{24})$/, async (ctx) => {
+    sessions.delete(ctx.state.actor);
+    await post("/thread", {
+      actor: ctx.state.actor,
+      id: ctx.match[1],
+      close: true,
+    });
+    return ctx.reply("Suhbat tugatildi.", menu);
+  });
   bot.action(/^archive(?::([a-f0-9]{24}))?$/, async (ctx) => {
     const actor = ctx.state.actor;
     sessions.delete(actor);

@@ -95,6 +95,20 @@ test("Anonymous delivery, authorization and moderation", async (t) => {
   ).body;
   assert.equal(reply.chat, actor);
   await bot("delivery", { id: reply.id, ok: true }, 204);
+  await bot("thread", { actor: "555", id }, 404);
+  const thread = (await bot("thread", { actor, id })).body;
+  assert.deepEqual(
+    thread.items.map((m) => m.mine),
+    [true, false],
+  );
+  assert.equal(thread.turn, true);
+  assert.equal(
+    (await bot("chats", { actor: profile.actor })).body.items[0].turn,
+    false,
+  );
+  await bot("thread", { actor, id, close: true }, 204);
+  assert.deepEqual((await bot("chats", { actor })).body.items, []);
+  await bot("thread", { actor: profile.actor, id }, 404);
   await bot("reply", { actor: profile.actor, id, content: "again" }, 404);
   assert.equal((await Message.findById(reply.id)).recipientId, undefined);
   for (let i = 0; i < 2; i++)

@@ -100,6 +100,75 @@ bot.post("/archive", async (req, res) => {
     .lean();
   res.json({ items: rows.slice(0, 3), more: rows.length > 3 });
 });
+function participant(key, who) {
+  const r = routes.get(key);
+  check(
+    r &&
+      (r.to === who || r.from === who) &&
+      r.until > Date.now() &&
+      !r.thread.closed,
+    404,
+    "expired",
+  );
+  return r;
+}
+bot.post("/chats", async (req, res) => {
+  const data = parse({ actor, before: id.optional() }, req.body);
+  await available(data.actor);
+  const ids = [];
+  for (const [key, r] of routes) {
+    if (
+      (r.to === data.actor || r.from === data.actor) &&
+      r.thread.last === key &&
+      !r.thread.closed &&
+      r.until > Date.now()
+    )
+      ids.push(key);
+  }
+  const messages = await Message.find({
+    _id: { $in: ids, ...(data.before ? { $lt: data.before } : {}) },
+    delivered: true,
+    isReported: false,
+  })
+    .sort({ _id: -1 })
+    .limit(7)
+    .select("content");
+  res.json({
+    items: messages
+      .slice(0, 6)
+      .map((m) => ({
+        id: m.id,
+        preview: m.content.slice(0, 32),
+        turn: routes.get(m.id)?.to === data.actor,
+      })),
+    more: messages.length > 6,
+  });
+});
+bot.post("/thread", async (req, res) => {
+  const data = parse({ actor, id, close: z.boolean().optional() }, req.body);
+  const { thread } = participant(data.id, data.actor);
+  if (data.close) {
+    thread.closed = true;
+    return res.sendStatus(204);
+  }
+  await available(data.actor);
+  const last = thread.last;
+  const messages = await Message.find({
+    _id: { $in: thread.history },
+    delivered: true,
+    isReported: false,
+  })
+    .select("content")
+    .sort({ _id: 1 });
+  const items = messages
+    .filter((m) => routes.has(m.id))
+    .map((m) => ({
+      mine: routes.get(m.id).from === data.actor,
+      text: m.content.slice(0, 480),
+    }));
+  check(items.length && routes.has(last) && !thread.closed, 404, "expired");
+  res.json({ items, last, turn: routes.get(last).to === data.actor });
+});
 bot.post("/reaction", async (req, res) => {
   const data = parse(
     { actor, id, emoji: z.enum(["❤️", "😂", "👍", "😮", "😢"]) },
@@ -118,6 +187,7 @@ bot.post("/reaction", async (req, res) => {
     404,
     "expired",
   );
+  check(!r.thread.closed, 404, "expired");
   check(!r.reacted, 409, "reacted");
   r.reacted = true;
   res.json({ chat: r.from, preview: message.content.slice(0, 90) });
@@ -145,7 +215,11 @@ bot.post("/reply", async (req, res) => {
     "missing",
   );
   const flags = inspect(data.actor, data.content, cfg);
-  check(!r.used, 404, "expired");
+  check(
+    !r.used && !r.thread.closed && r.thread.last === data.id,
+    404,
+    "expired",
+  );
   r.used = true;
   const msg = await Message.create({
     content: data.content,
@@ -153,6 +227,8 @@ bot.post("/reply", async (req, res) => {
     expiresAt: new Date(Date.now() + 3600000),
   });
   routes.set(msg.id, {
+    thread: r.thread,
+    previous: data.id,
     to: r.from,
     from: data.actor,
     until: Date.now() + 86400000,
@@ -173,6 +249,7 @@ bot.post("/messages", async (req, res) => {
     expiresAt: new Date(Date.now() + 3600000),
   });
   routes.set(message.id, {
+    thread: { history: [] },
     to: owner.telegramId,
     from: data.actor,
     until: Date.now() + 86400000,
@@ -185,12 +262,21 @@ bot.post("/messages", async (req, res) => {
 });
 bot.post("/delivery", async (req, res) => {
   const data = parse({ id, ok: z.boolean() }, req.body);
-  if (data.ok)
+  const route = routes.get(data.id);
+  if (data.ok) {
     await Message.updateOne(
       { _id: data.id },
       { $set: { delivered: true }, $unset: { expiresAt: 1 } },
     );
-  else {
+    if (route && !route.confirmed) {
+      route.confirmed = true;
+      route.thread.last = data.id;
+      route.thread.history.push(data.id);
+      route.thread.history = route.thread.history.slice(-6);
+    }
+  } else if (!route?.confirmed) {
+    const previous = routes.get(route?.previous);
+    if (previous) previous.used = false;
     routes.delete(data.id);
     await Message.deleteOne({ _id: data.id, delivered: false });
   }
@@ -220,6 +306,8 @@ bot.post("/report", async (req, res) => {
       { session },
     );
   });
+  const reported = routes.get(data.id);
+  if (reported) reported.thread.closed = true;
   res.sendStatus(204);
 });
 export default bot;
