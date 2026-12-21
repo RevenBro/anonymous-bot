@@ -7,6 +7,16 @@ const button = Markup.button.callback;
 const keyboard = Markup.inlineKeyboard;
 const reactions = ["❤️", "😂", "👍", "😮", "😢"];
 const menu = keyboard([
+  ...(process.env.RENDER_EXTERNAL_URL
+    ? [
+        [
+          Markup.button.webApp(
+            "✨ Ilovani ochish",
+            process.env.RENDER_EXTERNAL_URL + "/mini/",
+          ),
+        ],
+      ]
+    : []),
   [button("💎 Premium", "premium"), button("🎁 Taklif qilish", "invite")],
   [button("🎟 Promokod", "promo")],
   [button("💬 Suhbatlar", "chats"), button("📥 Arxiv", "archive")],

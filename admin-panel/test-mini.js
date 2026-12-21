@@ -1,0 +1,83 @@
+import { preview } from "vite";
+import { chromium } from "playwright";
+import assert from "node:assert/strict";
+const server = await preview({
+  preview: { host: "127.0.0.1", port: 4219, strictPort: true },
+});
+const browser = await chromium.launch({
+  channel: process.env.BROWSER_CHANNEL || "msedge",
+});
+try {
+  const p = await browser.newPage({ viewport: { width: 375, height: 812 } });
+  const errors = [];
+  p.on("pageerror", (e) => errors.push(e.name));
+  p.setDefaultTimeout(4500);
+  await p.route("https://telegram.org/**", (r) =>
+    r.fulfill({
+      contentType: "text/javascript",
+      body: "window.Telegram={WebApp:{initData:'test',ready(){},expand(){}}}",
+    }),
+  );
+  await p.route("**/api/mini", (r) => {
+    const { action } = r.request().postDataJSON();
+    const data = {
+      home: {
+        name: "Aziz",
+        total: 0,
+        design: "iris",
+        link: "https://t.me/unitbot?start=example",
+        days: Array.from({ length: 30 }, (_, i) => ({
+          date: String(i + 1),
+          n: 0,
+        })),
+        tier: { archive: 7, invites: 0, prices: { 30: 65 } },
+      },
+      archive: { items: [] },
+      chats: { items: [] },
+      support: [],
+    };
+    return r.fulfill({ json: data[action] || {} });
+  });
+  await p.goto("http://127.0.0.1:4219/mini/");
+  const button = (name) => p.getByRole("button", { name, exact: true });
+  await p.getByText("Salom, Aziz!").waitFor();
+  if (process.env.PREVIEW_PATH)
+    await p.screenshot({ path: process.env.PREVIEW_PATH });
+  for (const width of [375, 320, 768]) {
+    await p.setViewportSize({ width, height: 812 });
+    await button("Rang rejimi").click();
+    for (const name of [
+      "Xabarlar",
+      "Suhbatlar",
+      "Statistika",
+      "Premium",
+      "Bosh sahifa",
+    ]) {
+      await p.locator("nav").getByText(name, { exact: true }).click();
+      await p
+        .locator("h1")
+        .getByText(name === "Bosh sahifa" ? "Salom, Aziz!" : name, {
+          exact: true,
+        })
+        .or(
+          p.getByRole("heading", {
+            name: name === "Bosh sahifa" ? "Salom, Aziz!" : name,
+            exact: true,
+          }),
+        )
+        .first()
+        .waitFor();
+      assert(
+        await p.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+        name + " " + width,
+      );
+    }
+  }
+  assert.deepEqual(errors, []);
+  console.log("Mini App mobile navigation and themes passed");
+} finally {
+  await browser.close();
+  server.httpServer.close();
+}
