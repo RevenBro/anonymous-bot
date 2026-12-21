@@ -1,4 +1,5 @@
 import express from "express";
+import { resolve } from "node:path";
 import helmet from "helmet";
 import cors from "cors";
 import cookies from "cookie-parser";
@@ -39,6 +40,14 @@ export function createApp(webhook) {
     auth,
     admin,
   );
+  if (webhook) {
+    const root = resolve("public");
+    app.use(express.static(root));
+    app.get(
+      ["/users", "/settings", "/logs", "/moderation", "/messages"],
+      (req, res) => res.sendFile("index.html", { root }),
+    );
+  }
   app.use((req, res) => res.status(404).json({ error: "Not found" }));
   app.use(errors);
   return app;
