@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { adminPlans } from "./premium.js";
 import mongoose from "mongoose";
 import { z } from "zod";
 import { User, Message, Report, Audit, Settings, settings } from "./models.js";
@@ -19,6 +20,7 @@ export async function change(req, action, target, fn) {
   });
 }
 const router = Router();
+adminPlans(router, owner, change);
 const paging = {
   page: z.coerce.number().int().positive().max(1000000).default(1),
 };
@@ -46,7 +48,8 @@ async function list(model, filter, page, fields = "") {
   ]);
   return { items, total, page };
 }
-const userFields = "username firstName createdAt isBlocked";
+const userFields =
+  "username firstName createdAt isBlocked premiumUntil invites";
 async function received(items) {
   return Promise.all(
     items.map(async (u) => ({

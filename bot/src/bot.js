@@ -3,6 +3,8 @@ const button = Markup.button.callback;
 const keyboard = Markup.inlineKeyboard;
 const reactions = ["❤️", "😂", "👍", "😮", "😢"];
 const menu = keyboard([
+  [button("💎 Premium", "premium"), button("🎁 Taklif qilish", "invite")],
+  [button("🎟 Promokod", "promo")],
   [button("💬 Suhbatlar", "chats"), button("📥 Arxiv", "archive")],
   [button("🔗 Mening anonim havolam", "link")],
   [button("📤 Havolani ulashish", "share"), button("📊 Statistikam", "stats")],
@@ -13,6 +15,8 @@ const help =
 const about =
   "Bot yuboruvchining profilini ko‘rsatmaydi. Shaxsiy ma’lumot yozmang. Shikoyat qilingan xabarlarni moderatorlar o‘qishi mumkin.";
 const errors = {
+  register: "Avval /start orqali shaxsiy havolangizni oling.",
+  promo: "Promokod yaroqsiz, muddati tugagan yoki avval ishlatilgan.",
   reacted: "Bu xabarga allaqachon munosabat bildirgansiz.",
   expired: "Javob muddati tugagan yoki javob allaqachon yuborilgan.",
   offline: "Bot vaqtincha ishlamayapti.",
@@ -49,12 +53,13 @@ export function createBot(token, name, post) {
     if (ctx.callbackQuery) await ctx.answerCbQuery().catch(() => {});
     return next();
   });
-  async function account(ctx, action) {
+  async function account(ctx, action, invite) {
     const actor = ctx.state.actor;
     sessions.delete(actor);
     const data = await post("/account", {
       actor,
       firstName: ctx.from.first_name,
+      invite,
       username: ctx.from.username,
     });
     const link = "https://t.me/" + name + "?start=" + data.code;
@@ -84,6 +89,11 @@ export function createBot(token, name, post) {
     const actor = ctx.state.actor;
     sessions.delete(actor);
     const code = ctx.startPayload;
+    if (/^ref_[A-Za-z0-9_-]{22}$/.test(code))
+      return ctx.reply(
+        "🎁 Sizni Anonim Suhbatga taklif qilishdi. Shaxsiy havola olsangiz, yangi hisob taklif sifatida sanaladi. Ismingiz taklif qilgan odamga ko‘rsatilmaydi.",
+        keyboard([[button("Havola olish", "join:" + code.slice(4))]]),
+      );
     if (!code) return account(ctx);
     const data = await post("/open", { actor, code });
     sessions.set(actor, { code, until: Date.now() + 600000 });
@@ -103,6 +113,68 @@ export function createBot(token, name, post) {
     return ctx.reply("🏠 Asosiy menyu\nKerakli bo‘limni tanlang.", menu);
   }
   bot.command("menu", home);
+  bot.action(/^join:([A-Za-z0-9_-]{22})$/, (ctx) =>
+    account(ctx, null, ctx.match[1]),
+  );
+  const localDate = (date) =>
+    new Date(date).toLocaleString("en-GB", {
+      timeZone: "Asia/Tashkent",
+      dateStyle: "short",
+      timeStyle: "short",
+    });
+  async function premium(ctx) {
+    sessions.delete(ctx.state.actor);
+    const p = await post("/plan", { actor: ctx.state.actor });
+    return ctx.reply(
+      (p.premium
+        ? "💎 Premium · " + localDate(p.until) + " gacha (Toshkent)"
+        : "👤 Oddiy tarif") +
+        "\n\nKuniga " +
+        p.daily +
+        " ta xabar\nXabar uzunligi: " +
+        p.maxLength +
+        " belgi\nArxiv: " +
+        p.archive +
+        " kun\n\n💎 Premium bilan kuniga 200 ta xabar va 90 kunlik arxiv. Anonimlik ikkala tarifda ham saqlanadi.",
+      keyboard([
+        [button("🎟 Promokod", "promo"), button("🎁 Taklif qilish", "invite")],
+        [button("🏠 Menyu", "home")],
+      ]),
+    );
+  }
+  bot.command("premium", premium);
+  bot.action("premium", premium);
+  bot.action("invite", async (ctx) => {
+    sessions.delete(ctx.state.actor);
+    const p = await post("/plan", { actor: ctx.state.actor });
+    const url = "https://t.me/" + name + "?start=ref_" + p.code;
+    return ctx.reply(
+      "🎁 Yangi hisoblar: " +
+        p.invites +
+        "\n\nHar bir bosqichda qo‘shimcha Premium kunlari beriladi.\n" +
+        Object.entries(p.rewards)
+          .map(([n, d]) => n + " ta do‘st → " + d + " kun")
+          .join("\n") +
+        "\n\nTaklif havolasi:\n" +
+        url +
+        "\n\nAnonim xabarlar taklif hisoblanmaydi.",
+      keyboard([
+        [
+          Markup.button.url(
+            "Ulashish",
+            "https://t.me/share/url?url=" + encodeURIComponent(url),
+          ),
+        ],
+        [button("🏠 Menyu", "home")],
+      ]),
+    );
+  });
+  bot.action("promo", (ctx) => {
+    sessions.set(ctx.state.actor, { promo: true, until: Date.now() + 300000 });
+    return ctx.reply(
+      "🎟 Promokodni kiriting. Bekor qilish uchun /cancel ni bosing.",
+    );
+  });
   bot.action("home", home);
   async function chats(ctx, before) {
     const actor = ctx.state.actor;
@@ -180,13 +252,17 @@ export function createBot(token, name, post) {
   bot.action(/^archive(?::([a-f0-9]{24}))?$/, async (ctx) => {
     const actor = ctx.state.actor;
     sessions.delete(actor);
-    const { items, more } = await post("/archive", {
+    const {
+      items,
+      more,
+      days = 7,
+    } = await post("/archive", {
       actor,
       before: ctx.match[1],
     });
     if (!items.length)
       return ctx.reply(
-        "📥 So‘nggi 7 kunda havolangiz orqali xabar kelmagan.",
+        "📥 So‘nggi " + days + " kunda havolangiz orqali xabar kelmagan.",
         menu,
       );
     for (const m of items) {
@@ -206,7 +282,7 @@ export function createBot(token, name, post) {
       });
     }
     return ctx.reply(
-      "Havolangizga kelgan xabarlar · oxirgi 7 kun",
+      "Havolangizga kelgan xabarlar · oxirgi " + days + " kun",
       keyboard([
         ...(more
           ? [[button("Oldingi xabarlar", "archive:" + items.at(-1)._id)]]
@@ -218,7 +294,7 @@ export function createBot(token, name, post) {
   bot.help((ctx) =>
     ctx.reply(
       help +
-        "\n/menu — asosiy menyu. Arxivda oxirgi 7 kun ichida havolangizga kelgan xabarlar ko‘rinadi.",
+        "\n/menu — asosiy menyu. /premium — tariflar. Oddiy arxiv 7 kun, Premium arxiv 90 kun.",
       menu,
     ),
   );
@@ -278,6 +354,13 @@ export function createBot(token, name, post) {
       return ctx.reply("Faqat o‘zingiz yozgan matn yoki emoji yuboring.");
     sessions.delete(actor);
     let msg;
+    if (session.promo) {
+      const result = await post("/promo", { actor, code: content });
+      return ctx.reply(
+        "✅ Premium " + localDate(result.until) + " gacha faol (Toshkent).",
+        menu,
+      );
+    }
     try {
       msg = session.id
         ? await post("/reply", { actor, id: session.id, content })

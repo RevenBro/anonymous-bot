@@ -5,6 +5,7 @@ import { z } from "zod";
 import { User, Message, Report, settings } from "./models.js";
 import { parse, id, check } from "./http.js";
 import { inspect, limit } from "./limits.js";
+import { membership, extend, rewards, plan } from "./premium.js";
 const code = z.string().regex(/^[A-Za-z0-9_-]{22}$/);
 const actor = z.string().regex(/^[1-9][0-9]{0,15}$/);
 const bot = Router();
@@ -25,30 +26,55 @@ async function available(who) {
   ]);
   check(cfg.enabled && !cfg.maintenance, 503, "offline");
   check(!user?.isBlocked, 403, "blocked");
-  return { cfg, user };
+  const tier = plan(user);
+  return {
+    cfg: {
+      ...cfg,
+      maxLength: Math.min(cfg.maxLength, tier.length),
+      daily: tier.daily,
+    },
+    user,
+  };
 }
+membership(bot, actor, available);
 bot.post("/account", async (req, res) => {
   const {
     actor: who,
     username,
     firstName,
+    invite,
   } = parse(
     {
       actor,
       username: z.string().max(64).optional(),
       firstName: z.string().max(256),
+      invite: code.optional(),
     },
     req.body,
   );
   const { cfg } = await available(who);
-  const owner = await User.findOneAndUpdate(
-    { telegramId: who },
-    {
-      $set: { username: username || "", firstName },
-      $setOnInsert: { referralCode: randomBytes(16).toString("base64url") },
-    },
-    { upsert: true, returnDocument: "after" },
-  );
+  const owner = await mongoose.connection.transaction(async (session) => {
+    const existing = await User.findOne({ telegramId: who }).session(session);
+    if (!existing && invite) {
+      const inviter = await User.findOne({
+        referralCode: invite,
+        isBlocked: false,
+      }).session(session);
+      check(inviter, 404, "missing");
+      inviter.invites++;
+      if (rewards[inviter.invites])
+        await extend(inviter, rewards[inviter.invites], session);
+      else await inviter.save({ session });
+    }
+    return User.findOneAndUpdate(
+      { telegramId: who },
+      {
+        $set: { username: username || "", firstName },
+        $setOnInsert: { referralCode: randomBytes(16).toString("base64url") },
+      },
+      { upsert: true, returnDocument: "after", session },
+    );
+  });
   check(!owner.isBlocked, 403, "blocked");
   res.json({
     code: owner.referralCode,
@@ -91,14 +117,18 @@ bot.post("/archive", async (req, res) => {
   const rows = await Message.find({
     recipientId: user._id,
     delivered: true,
-    createdAt: { $gte: new Date(Date.now() - 7 * 86400000) },
+    createdAt: { $gte: new Date(Date.now() - plan(user).archive * 86400000) },
     ...(data.before ? { _id: { $lt: data.before } } : {}),
   })
     .select("content createdAt isReported")
     .sort({ _id: -1 })
     .limit(4)
     .lean();
-  res.json({ items: rows.slice(0, 3), more: rows.length > 3 });
+  res.json({
+    items: rows.slice(0, 3),
+    more: rows.length > 3,
+    days: plan(user).archive,
+  });
 });
 function participant(key, who) {
   const r = routes.get(key);
@@ -134,13 +164,11 @@ bot.post("/chats", async (req, res) => {
     .limit(7)
     .select("content");
   res.json({
-    items: messages
-      .slice(0, 6)
-      .map((m) => ({
-        id: m.id,
-        preview: m.content.slice(0, 32),
-        turn: routes.get(m.id)?.to === data.actor,
-      })),
+    items: messages.slice(0, 6).map((m) => ({
+      id: m.id,
+      preview: m.content.slice(0, 32),
+      turn: routes.get(m.id)?.to === data.actor,
+    })),
     more: messages.length > 6,
   });
 });

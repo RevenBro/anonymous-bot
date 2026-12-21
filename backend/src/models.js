@@ -21,6 +21,8 @@ export const User = make(
     username: String,
     firstName: String,
     referralCode: unique,
+    premiumUntil: Date,
+    invites: { type: Number, default: 0 },
     isBlocked: { type: Boolean, default: false },
   },
   [{ createdAt: -1 }, { isBlocked: 1 }, { username: 1 }],
@@ -64,7 +66,7 @@ export const Settings = make("Settings", {
   _id: String,
   enabled: { type: Boolean, default: true },
   maintenance: { type: Boolean, default: false },
-  maxLength: { type: Number, default: 1500 },
+  maxLength: { type: Number, default: 3500 },
   maxMessages: { type: Number, default: 5 },
   intervalSeconds: { type: Number, default: 60 },
   welcome: {
@@ -77,6 +79,14 @@ export const Audit = make(
   { actor: String, action: String, target: String },
   [{ createdAt: -1 }],
 );
+export const Promo = make("Promo", {
+  code: unique,
+  days: Number,
+  expiresAt: Date,
+  remaining: Number,
+  used: [Schema.Types.ObjectId],
+  active: { type: Boolean, default: true },
+});
 export const settings = () =>
   Settings.findById("global")
     .lean()

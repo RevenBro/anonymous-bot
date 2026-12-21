@@ -37,6 +37,12 @@ export function inspect(actor, text, config) {
     "spam",
   );
   const flags = [];
+  // A transient UTC-day counter. Never attach quota usage to an owner record.
+  limit(
+    "daily:" + Math.floor(Date.now() / 86400000) + ":" + actor,
+    config.daily,
+    86400,
+  );
   if (/https?:\/\/|www\.|t\.me\/|free money|tez boy/.test(normalized))
     flags.push("Possible spam");
   if (/kill you|ahmoq|idiot|o[‘'’ʻ]?ldiraman/.test(normalized))

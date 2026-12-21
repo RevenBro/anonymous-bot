@@ -127,6 +127,23 @@ test("Anonymous delivery, authorization and moderation", async (t) => {
   assert.equal(users.items[0].received, 1);
   assert(!JSON.stringify(users).includes("telegramId"));
   const uid = users.items[0]._id;
+  await owner(
+    "post",
+    "promos",
+    { code: "BONUS", days: 7, remaining: 2, validDays: 3 },
+    201,
+  );
+  const redeem = { actor: profile.actor, code: "bonus" };
+  assert.equal((await bot("promo", redeem)).body.premium, true);
+  await bot("promo", redeem, 400);
+  await owner("patch", "users/" + uid + "/premium", { days: 0 }, 204);
+  assert.equal((await bot("plan", { actor: profile.actor })).body.daily, 30);
+  for (const who of ["711", "712", "712", "713"])
+    await bot("account", { actor: who, firstName: "Guest", invite: code });
+  const tier = (await bot("plan", { actor: profile.actor })).body;
+  assert.equal(tier.invites, 3);
+  assert.equal(tier.daily, 200);
+  assert.equal(tier.archive, 90);
   assert.equal(
     (await owner("get", "messages?recipient=" + uid)).body.items[0].content,
     data.content,
@@ -148,6 +165,7 @@ test("Anonymous delivery, authorization and moderation", async (t) => {
   );
   const staff = as(await login("staff", password));
   await staff("get", "settings", undefined, 403);
+  await staff("get", "promos", undefined, 403);
   await owner("post", "logout", {}, 204);
   await owner("get", "me", undefined, 401);
 });
