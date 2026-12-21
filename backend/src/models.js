@@ -22,6 +22,7 @@ export const User = make(
     firstName: String,
     referralCode: unique,
     premiumUntil: Date,
+    design: { type: String, default: "iris" },
     invites: { type: Number, default: 0 },
     isBlocked: { type: Boolean, default: false },
   },

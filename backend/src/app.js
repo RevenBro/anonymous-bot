@@ -8,11 +8,28 @@ import mongoose from "mongoose";
 import auth from "./auth.js";
 import admin from "./admin.js";
 import bot from "./bot.js";
+import { mini } from "./mini.js";
 import { errors, check } from "./http.js";
 export function createApp(webhook) {
   const app = express();
   app.set("trust proxy", Number(process.env.TRUST_PROXY_HOPS || 0));
-  app.use(helmet());
+  const standard = helmet();
+  const appHelmet = helmet({
+    frameguard: false,
+    contentSecurityPolicy: {
+      directives: {
+        "script-src": ["'self'", "https://telegram.org"],
+        "frame-ancestors": [
+          "'self'",
+          "https://web.telegram.org",
+          "https://*.telegram.org",
+        ],
+      },
+    },
+  });
+  app.use((req, res, next) =>
+    (req.path.startsWith("/mini/") ? appHelmet : standard)(req, res, next),
+  );
   app.use((req, res, next) => {
     res.set("Cache-Control", "no-store");
     next();
@@ -21,7 +38,13 @@ export function createApp(webhook) {
     res.sendStatus(mongoose.connection.readyState === 1 ? 200 : 503),
   );
   app.use(express.json({ limit: "32kb" }));
-  if (webhook) app.post("/telegram", webhook);
+  if (webhook) app.post("/telegram", webhook.handler);
+  if (webhook?.post)
+    app.post(
+      "/api/mini",
+      rateLimit({ limit: 180, windowMs: 60000 }),
+      mini(webhook),
+    );
   app.use("/api/bot", bot);
   app.use(
     "/api/admin",

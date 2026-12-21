@@ -9,7 +9,7 @@ export async function setup(port) {
     RENDER_EXTERNAL_URL,
   } = process.env;
   if (!/^[a-zA-Z0-9_-]{32,128}$/.test(WEBHOOK_SECRET || "")) throw Error();
-  const bot = createBot(BOT_TOKEN, BOT_USERNAME, async (path, data) => {
+  const post = async (path, data) => {
     const res = await fetch("http://127.0.0.1:" + port + "/api/bot" + path, {
       method: "POST",
       headers: {
@@ -21,11 +21,14 @@ export async function setup(port) {
     });
     if (!res.ok) throw { response: { data: await res.json() } };
     return res.status === 204 ? null : res.json();
-  });
+  };
+  const bot = createBot(BOT_TOKEN, BOT_USERNAME, post);
   bot.botInfo = await bot.telegram.getMe();
   if (bot.botInfo.username !== BOT_USERNAME) throw Error();
   const seen = new Set();
   return {
+    post,
+    telegram: bot.telegram,
     register: () =>
       bot.telegram.setWebhook(RENDER_EXTERNAL_URL + "/telegram", {
         secret_token: WEBHOOK_SECRET,

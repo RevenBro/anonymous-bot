@@ -28,7 +28,7 @@ async function main() {
   const cloud = process.env.RENDER_EXTERNAL_URL
     ? await (await import("../../webhook.mjs")).setup(Number(PORT))
     : null;
-  const server = createApp(cloud?.handler).listen(
+  const server = createApp(cloud).listen(
     Number(PORT),
     NODE_ENV === "production" ? "0.0.0.0" : "127.0.0.1",
     async () => {

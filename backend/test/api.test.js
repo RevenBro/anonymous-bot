@@ -6,7 +6,7 @@ import { MongoMemoryReplSet } from "mongodb-memory-server-core";
 import { createApp } from "../src/app.js";
 import { bootstrap } from "../src/auth.js";
 import { User, Message, Report, Audit, settings } from "../src/models.js";
-import { randomUUID } from "node:crypto";
+import { randomUUID, createHmac } from "node:crypto";
 test("Anonymous delivery, authorization and moderation", async (t) => {
   const db = await MongoMemoryReplSet.create({
     binary: { version: "7.0.24" },
@@ -73,6 +73,41 @@ test("Anonymous delivery, authorization and moderation", async (t) => {
   const { id } = (await bot("messages", data)).body;
   await bot("messages", data, 429);
   await bot("delivery", { id, ok: true }, 204);
+  const token = randomUUID();
+  process.env.BOT_TOKEN = token;
+  process.env.BOT_USERNAME = "testbot";
+  const miniApi = request(
+    createApp({
+      handler: (_, res) => res.sendStatus(403),
+      post: async (path, params) => (await bot(path.slice(1), params)).body,
+    }),
+  );
+  function signed(age = 0) {
+    const params = new URLSearchParams({
+      auth_date: String(Math.floor(Date.now() / 1000) - age),
+      user: JSON.stringify({ id: Number(profile.actor), first_name: "Owner" }),
+    });
+    const secret = createHmac("sha256", "WebAppData").update(token).digest();
+    const hash = createHmac("sha256", secret)
+      .update(
+        "auth_date=" + params.get("auth_date") + "\nuser=" + params.get("user"),
+      )
+      .digest("hex");
+    params.set("hash", hash);
+    return params.toString();
+  }
+  const mini = (action, input = {}, init = signed(), status = 200) =>
+    miniApi.post("/api/mini").send({ action, input, init }).expect(status);
+  await mini("home", {}, signed(3700), 401);
+  await mini("home", {}, signed().replace("Owner", "Other"), 401);
+  await mini("home", {}, signed() + "&user=bad", 401);
+  const summary = (await mini("home")).body;
+  assert.equal(summary.total, 1);
+  assert.equal(summary.days.at(-1).n, 1);
+  assert.equal((await mini("archive", { actor })).body.items[0]._id, id);
+  await mini("design", { design: "sea" });
+  await mini("design", { design: "night" }, signed(), 403);
+  await mini("delivery", {}, signed(), 400);
   const story = { actor: profile.actor, id, design: 0 };
   assert.deepEqual((await bot("story", story)).body, {
     text: data.content,
@@ -189,6 +224,9 @@ test("Anonymous delivery, authorization and moderation", async (t) => {
     "Hello",
   );
   await bot("story", { ...story, id: extra.id, design: 33 }, 400);
+  // The next scenario starts outside the previous 30-second flood window.
+  const now = Date.now();
+  const clock = t.mock.method(Date, "now", () => now + 31000);
   const invoice = (await bot("invoice", { actor: profile.actor, days: 30 }))
     .body;
   assert.equal(invoice.stars, 65);
@@ -207,6 +245,7 @@ test("Anonymous delivery, authorization and moderation", async (t) => {
   assert.equal(Date.parse(until) - Date.parse(tier.until), 30 * 86400000);
   assert.equal((await bot("paid", paid)).body.duplicate, true);
   assert.equal((await bot("plan", { actor: profile.actor })).body.until, until);
+  clock.mock.restore();
   const [ticket] = (
     await bot("support", { actor: profile.actor, question: "Help" })
   ).body;
