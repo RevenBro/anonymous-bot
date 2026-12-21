@@ -46,7 +46,9 @@ export const Message = make(
   {
     recipientId: { ...ref("User"), required: false },
     content: { type: String, required: true, maxlength: 3500 },
-    messageType: { type: String, default: "text", enum: ["text"] },
+    messageType: { type: String, default: "text", enum: ["text", "photo"] },
+    photoId: { type: String, select: false },
+    thumbnail: String,
     delivered: { type: Boolean, default: false },
     expiresAt: { type: Date, expires: 0 },
     isReported: { type: Boolean, default: false },

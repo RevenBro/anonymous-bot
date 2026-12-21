@@ -8,6 +8,18 @@ import { inspect, limit } from "./limits.js";
 import { membership, extend, rewards, plan } from "./premium.js";
 const code = z.string().regex(/^[A-Za-z0-9_-]{22}$/);
 const actor = z.string().regex(/^[1-9][0-9]{0,15}$/);
+const photo = z.boolean().optional();
+function inspectMessage(data, cfg) {
+  if (data.photo) {
+    check(data.content.length <= 900, 400, "length");
+    limit(
+      "photo:" + Math.floor(Date.now() / 86400000) + ":" + data.actor,
+      cfg.daily === 200 ? 30 : 3,
+      86400,
+    );
+  }
+  return inspect(data.actor, data.content, cfg);
+}
 const bot = Router();
 bot.use((req, res, next) => {
   const a = Buffer.from(req.get("authorization") || ""),
@@ -120,7 +132,7 @@ bot.post("/archive", async (req, res) => {
     createdAt: { $gte: new Date(Date.now() - plan(user).archive * 86400000) },
     ...(data.before ? { _id: { $lt: data.before } } : {}),
   })
-    .select("content createdAt isReported")
+    .select("content createdAt isReported photoId")
     .sort({ _id: -1 })
     .limit(4)
     .lean();
@@ -222,7 +234,7 @@ bot.post("/reaction", async (req, res) => {
 });
 bot.post("/reply", async (req, res) => {
   const data = parse(
-    { actor, id, content: z.string().trim().min(1).max(4096) },
+    { actor, id, photo, content: z.string().trim().min(1).max(4096) },
     req.body,
   );
   const r = routeFor(data.id, data.actor);
@@ -242,7 +254,7 @@ bot.post("/reply", async (req, res) => {
     403,
     "missing",
   );
-  const flags = inspect(data.actor, data.content, cfg);
+  const flags = inspectMessage(data, cfg);
   check(
     !r.used && !r.thread.closed && r.thread.last === data.id,
     404,
@@ -250,6 +262,7 @@ bot.post("/reply", async (req, res) => {
   );
   r.used = true;
   const msg = await Message.create({
+    messageType: data.photo ? "photo" : "text",
     content: data.content,
     flags,
     expiresAt: new Date(Date.now() + 3600000),
@@ -265,12 +278,13 @@ bot.post("/reply", async (req, res) => {
 });
 bot.post("/messages", async (req, res) => {
   const data = parse(
-    { actor, code, content: z.string().trim().min(1).max(4096) },
+    { actor, code, photo, content: z.string().trim().min(1).max(4096) },
     req.body,
   );
   const { owner, cfg } = await resolve(data.actor, data.code);
-  const flags = inspect(data.actor, data.content, cfg);
+  const flags = inspectMessage(data, cfg);
   const message = await Message.create({
+    messageType: data.photo ? "photo" : "text",
     recipientId: owner._id,
     content: data.content,
     flags,
@@ -289,12 +303,31 @@ bot.post("/messages", async (req, res) => {
   });
 });
 bot.post("/delivery", async (req, res) => {
-  const data = parse({ id, ok: z.boolean() }, req.body);
+  const data = parse(
+    {
+      id,
+      ok: z.boolean(),
+      photoId: z.string().min(1).max(1024).optional(),
+      thumbnail: z
+        .string()
+        .max(22000)
+        .regex(/^\/9j\/[A-Za-z0-9+/=]+$/)
+        .optional(),
+    },
+    req.body,
+  );
   const route = routes.get(data.id);
   if (data.ok) {
     await Message.updateOne(
-      { _id: data.id },
-      { $set: { delivered: true }, $unset: { expiresAt: 1 } },
+      { _id: data.id, delivered: false },
+      {
+        $set: {
+          delivered: true,
+          photoId: data.photoId,
+          thumbnail: data.thumbnail,
+        },
+        $unset: { expiresAt: 1 },
+      },
     );
     if (route && !route.confirmed) {
       route.confirmed = true;

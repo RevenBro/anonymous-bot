@@ -127,6 +127,34 @@ test("Anonymous delivery, authorization and moderation", async (t) => {
   assert.equal(users.items[0].received, 1);
   assert(!JSON.stringify(users).includes("telegramId"));
   const uid = users.items[0]._id;
+  const pic = (
+    await bot("messages", {
+      actor: "991",
+      code,
+      photo: true,
+      content: "📷 Rasm",
+    })
+  ).body;
+  await bot(
+    "delivery",
+    { id: pic.id, ok: true, photoId: "sanitized", thumbnail: "/9j/AAAA" },
+    204,
+  );
+  assert.equal(
+    (await bot("archive", { actor: profile.actor })).body.items[0].photoId,
+    "sanitized",
+  );
+  await bot(
+    "report",
+    { actor: profile.actor, id: pic.id, reason: "other" },
+    204,
+  );
+  const reported = (await owner("get", "messages")).body.items.find(
+    (m) => m._id === pic.id,
+  );
+  assert.equal(reported.photoId, undefined);
+  assert.equal(reported.messageType, "photo");
+  await owner("delete", "messages/" + pic.id, undefined, 204);
   await owner(
     "post",
     "promos",

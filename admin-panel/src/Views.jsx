@@ -157,6 +157,15 @@ export function Reports({ items, run }) {
       <div className="whitespace-pre-wrap wrap-anywhere" dir="auto">
         {m.content}
       </div>
+      {m.thumbnail && (
+        <details>
+          <summary className="cursor-pointer">View reported photo</summary>
+          <img
+            alt="Reported attachment"
+            src={"data:image/jpeg;base64," + m.thumbnail}
+          />
+        </details>
+      )}
       <p className="text-sm break-all">Recipient · {m.recipientId}</p>
       <div className="flex flex-wrap gap-2">
         {m.flags.map((f) => (

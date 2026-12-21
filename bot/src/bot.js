@@ -1,4 +1,5 @@
 import { Telegraf, Markup } from "telegraf";
+import { receivePhoto } from "./photo.js";
 import { payments, purchases } from "./stars.js";
 const button = Markup.button.callback;
 const keyboard = Markup.inlineKeyboard;
@@ -104,7 +105,7 @@ export function createBot(token, name, post) {
       data.welcome +
         "\n\nAnonim xabaringizni yozing (ko‘pi bilan " +
         data.maxLength +
-        " belgi). Shaxsiy ma’lumot kiritmang.\nBekor qilish: /cancel",
+        " belgi) yoki bitta rasm yuboring. Yuz, manzil va yozuvlar sizni tanitishi mumkin.\nBekor qilish: /cancel",
     );
   });
   bot.command("cancel", (ctx) => {
@@ -279,7 +280,8 @@ export function createBot(token, name, post) {
         dateStyle: "short",
         timeStyle: "short",
       });
-      await ctx.reply("📥 " + date + " · Toshkent\n\n" + m.content, {
+      const caption = "📥 " + date + " · Toshkent\n\n" + m.content;
+      const options = {
         protect_content: true,
         link_preview_options: { is_disabled: true },
         ...keyboard(
@@ -287,7 +289,14 @@ export function createBot(token, name, post) {
             ? []
             : [[button("🚩 Shikoyat qilish", "report:" + m._id)]],
         ),
-      });
+      };
+      if (m.photoId)
+        await ctx.replyWithPhoto(m.photoId, {
+          ...options,
+          caption,
+          has_spoiler: true,
+        });
+      else await ctx.reply(caption, options);
     }
     return ctx.reply(
       "Havolangizga kelgan xabarlar · oxirgi " + days + " kun",
@@ -357,9 +366,17 @@ export function createBot(token, name, post) {
     const actor = ctx.state.actor,
       session = sessions.get(actor);
     if (!session || session.until < Date.now()) return ctx.reply(help, menu);
-    const content = ctx.message.text?.trim();
+    const photo =
+      !session.ticket && !session.promo && ctx.message.photo?.at(-1);
+    if (ctx.message.media_group_id)
+      return ctx.reply("Albom o‘rniga bitta rasm yuboring.");
+    const content = photo
+      ? ctx.message.caption?.trim() || "📷 Rasm"
+      : ctx.message.text?.trim();
     if (!content || content.startsWith("/") || ctx.message.forward_origin)
-      return ctx.reply("Faqat o‘zingiz yozgan matn yoki emoji yuboring.");
+      return ctx.reply(
+        "Xabarni o‘zingiz yozing. Fayl yoki yo‘naltirilgan xabar qabul qilinmaydi.",
+      );
     sessions.delete(actor);
     let msg;
     if (session.ticket) {
@@ -376,40 +393,63 @@ export function createBot(token, name, post) {
         menu,
       );
     }
+    let image, photoId;
+    if (photo) {
+      try {
+        image = await receivePhoto(ctx, photo);
+      } catch {
+        if (!sessions.has(actor)) sessions.set(actor, session);
+        return ctx.reply(
+          "Rasmni ochib bo‘lmadi. 5 MB gacha bo‘lgan surat yuboring.",
+        );
+      }
+    }
     try {
+      const body = { actor, content, ...(photo ? { photo: true } : {}) };
       msg = session.id
-        ? await post("/reply", { actor, id: session.id, content })
-        : await post("/messages", { actor, code: session.code, content });
+        ? await post("/reply", { ...body, id: session.id })
+        : await post("/messages", { ...body, code: session.code });
     } catch (e) {
       if (e.response?.data?.error !== "expired" && !sessions.has(actor))
         sessions.set(actor, session);
       throw e;
     }
     try {
-      await ctx.telegram.sendMessage(
-        msg.chat,
+      const caption =
         (session.id
           ? "↩️ Anonim javob!\n\n"
-          : "📨 Yangi anonim xabar oldingiz!\n\n") + msg.content,
-        {
-          ...keyboard([
-            reactions.map((emoji, i) =>
-              button(emoji, "react:" + msg.id + ":" + i),
-            ),
-            [button("↩️ Javob berish", "reply:" + msg.id)],
-            [button("🚩 Shikoyat qilish", "report:" + msg.id)],
-          ]),
-          protect_content: true,
-          link_preview_options: { is_disabled: true },
-        },
-      );
+          : "📨 Yangi anonim xabar oldingiz!\n\n") + msg.content;
+      const options = {
+        ...keyboard([
+          reactions.map((emoji, i) =>
+            button(emoji, "react:" + msg.id + ":" + i),
+          ),
+          [button("↩️ Javob berish", "reply:" + msg.id)],
+          [button("🚩 Shikoyat qilish", "report:" + msg.id)],
+        ]),
+        protect_content: true,
+        link_preview_options: { is_disabled: true },
+      };
+      if (image) {
+        const sent = await ctx.telegram.sendPhoto(
+          msg.chat,
+          { source: image.source, filename: "photo.jpg" },
+          { ...options, caption, has_spoiler: true },
+        );
+        photoId = sent.photo.at(-1).file_id;
+      } else await ctx.telegram.sendMessage(msg.chat, caption, options);
     } catch {
       await post("/delivery", { id: msg.id, ok: false }).catch(() => {});
       return ctx.reply("Yetkazib berishni tasdiqlab bo‘lmadi.", menu);
     }
     for (let n = 0; n < 3; n++) {
       try {
-        await post("/delivery", { id: msg.id, ok: true });
+        await post("/delivery", {
+          id: msg.id,
+          ok: true,
+          photoId,
+          thumbnail: image?.thumbnail,
+        });
         break;
       } catch {
         if (n === 2) console.error("Delivery acknowledgement failed");
