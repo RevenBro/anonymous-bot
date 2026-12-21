@@ -1,0 +1,123 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import request from "supertest";
+import mongoose from "mongoose";
+import { MongoMemoryReplSet } from "mongodb-memory-server-core";
+import { createApp } from "../src/app.js";
+import { bootstrap } from "../src/auth.js";
+import { User, Message, Report, Audit, settings } from "../src/models.js";
+import { randomUUID } from "node:crypto";
+test("Anonymous delivery, authorization and moderation", async (t) => {
+  const db = await MongoMemoryReplSet.create({
+    binary: { version: "7.0.24" },
+    replSet: { count: 1 },
+  });
+  t.after(async () => {
+    await mongoose.disconnect();
+    await db.stop();
+  });
+  const origin = "http://localhost:5173",
+    password = randomUUID(),
+    key = randomUUID();
+  Object.assign(process.env, {
+    JWT_SECRET: randomUUID(),
+    BOT_API_KEY: key,
+    ADMIN_PASSWORD: password,
+    ADMIN_EMAIL: "owner@example.org",
+    FRONTEND_URL: origin,
+  });
+  await mongoose.connect(db.getUri());
+  await Promise.all(Object.values(mongoose.models).map((m) => m.init()));
+  await bootstrap();
+  const api = request(createApp());
+  const bot = (path, body, status = 200) =>
+    api
+      .post("/api/bot/" + path)
+      .set("Authorization", "Bearer " + key)
+      .send(body)
+      .expect(status);
+  const login = async (login, password) =>
+    (
+      await api
+        .post("/api/admin/login")
+        .set("Origin", origin)
+        .send({ login, password })
+        .expect(200)
+    ).headers["set-cookie"][0].split(";")[0];
+  const as =
+    (cookie) =>
+    (method, path, body, status = 200) =>
+      api[method]("/api/admin/" + path)
+        .set("Origin", origin)
+        .set("Cookie", cookie)
+        .send(body)
+        .expect(status);
+  await api.get("/api/admin/users").expect(401);
+  await api.post("/api/bot/account").expect(401);
+  await api.post("/api/admin/login").send({}).expect(403);
+  await api
+    .post("/api/admin/login")
+    .set("Origin", origin)
+    .send({ login: { $ne: null }, password })
+    .expect(400);
+  const owner = as(await login("owner", password));
+  const profile = { actor: "12345", firstName: "Owner", username: "test" };
+  const { code } = (await bot("account", profile)).body;
+  assert.equal((await bot("account", profile)).body.code, code);
+  await bot("open", { actor: profile.actor, code }, 400);
+  const actor = "98765432101";
+  const data = { actor, code, content: "Salom 🌙" };
+  await bot("open", { actor, code });
+  await bot("messages", { ...data, content: " " }, 400);
+  await bot("messages", { ...data, actor: { $ne: null } }, 400);
+  const { id } = (await bot("messages", data)).body;
+  await bot("messages", data, 429);
+  await bot("delivery", { id, ok: true }, 204);
+  assert.equal((await owner("get", "messages")).body.total, 0);
+  await bot("report", { actor, id, reason: "spam" }, 404);
+  await bot("reply",{actor,id,content:"wrong"},404)
+  const reply=(await bot("reply",{actor:profile.actor,id,content:"Rahmat"})).body
+  assert.equal(reply.chat,actor)
+  await bot("delivery",{id:reply.id,ok:true},204)
+  await bot("reply",{actor:profile.actor,id,content:"again"},404)
+  assert.equal((await Message.findById(reply.id)).recipientId,undefined)
+  for (let i = 0; i < 2; i++)
+    await bot("report", { actor: profile.actor, id, reason: "spam" }, 204);
+  assert.equal(await Report.countDocuments(), 1);
+  assert.equal(await User.countDocuments(), 1);
+  for (const m of [User, Message, Report, Audit])
+    assert(
+      !JSON.stringify(await m.collection.find().toArray()).includes(actor),
+    );
+  const result = (await owner("get", "dashboard")).body;
+  assert.equal(result.active, 1);
+  assert.equal(result.messages, 2);
+  assert.equal(result.pending, 1);
+  const users = (await owner("get", "users?q=test")).body;
+  assert.equal(users.items[0].received, 1);
+  assert(!JSON.stringify(users).includes("telegramId"));
+  const uid = users.items[0]._id;
+  assert.equal(
+    (await owner("get", "messages?recipient=" + uid)).body.items[0].content,
+    data.content,
+  );
+  await owner("patch", "users/" + uid, { isBlocked: true }, 204);
+  await bot("open", { actor, code }, 404);
+  await owner("patch", "users/" + uid, { isBlocked: false }, 204);
+  await owner("patch", "messages/" + id, { status: "reviewed" }, 204);
+  await owner("delete", "messages/" + id, undefined, 204);
+  assert.equal(await Report.countDocuments(), 0);
+  const { _id, createdAt, updatedAt, ...cfg } = await settings();
+  await owner("patch", "settings", { ...cfg, maintenance: true }, 204);
+  await bot("open", { actor, code }, 503);
+  await owner(
+    "post",
+    "admins",
+    { username: "staff", email: "staff@example.org", password },
+    201,
+  );
+  const staff = as(await login("staff", password));
+  await staff("get", "settings", undefined, 403);
+  await owner("post", "logout", {}, 204);
+  await owner("get", "me", undefined, 401);
+});

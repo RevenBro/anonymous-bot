@@ -1,0 +1,45 @@
+import express from "express";
+import helmet from "helmet";
+import cors from "cors";
+import cookies from "cookie-parser";
+import { rateLimit } from "express-rate-limit";
+import mongoose from "mongoose";
+import auth from "./auth.js";
+import admin from "./admin.js";
+import bot from "./bot.js";
+import { errors, check } from "./http.js";
+export function createApp(webhook) {
+  const app = express();
+  app.set("trust proxy", Number(process.env.TRUST_PROXY_HOPS || 0));
+  app.use(helmet());
+  app.use((req, res, next) => {
+    res.set("Cache-Control", "no-store");
+    next();
+  });
+  app.get("/health", (_, res) =>
+    res.sendStatus(mongoose.connection.readyState === 1 ? 200 : 503),
+  );
+  app.use(express.json({ limit: "32kb" }));
+  if (webhook) app.post("/telegram", webhook);
+  app.use("/api/bot", bot);
+  app.use(
+    "/api/admin",
+    cors({ origin: process.env.FRONTEND_URL, credentials: true }),
+    cookies(),
+    rateLimit({ limit: 240, windowMs: 60000 }),
+    (req, res, next) => {
+      if (req.method !== "GET")
+        check(
+          req.get("origin") === process.env.FRONTEND_URL,
+          403,
+          "Origin denied",
+        );
+      next();
+    },
+    auth,
+    admin,
+  );
+  app.use((req, res) => res.status(404).json({ error: "Not found" }));
+  app.use(errors);
+  return app;
+}

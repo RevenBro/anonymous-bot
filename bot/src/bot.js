@@ -1,0 +1,188 @@
+import { Telegraf, Markup } from "telegraf";
+const button = Markup.button.callback;
+const keyboard = Markup.inlineKeyboard;
+const menu = keyboard([
+  [button("🔗 Mening anonim havolam", "link")],
+  [button("📤 Havolani ulashish", "share"), button("📊 Statistikam", "stats")],
+  [button("ℹ️ Bot haqida", "about"), button("❓ Yordam", "help")],
+]);
+const help =
+  "Shaxsiy havola olish uchun /start ni bosing. Xabar yuborish uchun do‘stingiz havolasini oching va matn kiriting. Bekor qilish uchun /cancel ni bosing.";
+const about =
+  "Bot yuboruvchining profilini ko‘rsatmaydi. Shaxsiy ma’lumot yozmang. Shikoyat qilingan xabarlarni moderatorlar o‘qishi mumkin.";
+const errors = {
+  expired: "Javob muddati tugagan yoki javob allaqachon yuborilgan.",
+  offline: "Bot vaqtincha ishlamayapti.",
+  blocked: "Hisobingiz bloklangan.",
+  missing: "Havola yoki xabar topilmadi.",
+  self: "O‘zingizga xabar yubora olmaysiz.",
+  slow: "Biroz kuting va takroriy xabar yubormang.",
+  length: "Xabaringiz juda uzun.",
+  spam: "Xabar spamga o‘xshaydi.",
+  "Invalid request": "Havola yoki xabar noto‘g‘ri.",
+};
+export function createBot(token, name, post) {
+  const bot = new Telegraf(token);
+  const sessions = new Map(),
+    traffic = new Map();
+  setInterval(() => {
+    for (const map of [sessions, traffic])
+      for (const [k, v] of map) if (v.until < Date.now()) map.delete(k);
+  }, 30000).unref();
+  bot.use(async (ctx, next) => {
+    if (
+      ctx.chat?.type !== "private" ||
+      !ctx.from ||
+      ctx.from.is_bot ||
+      (!ctx.message && !ctx.callbackQuery)
+    )
+      return;
+    const actor = String(ctx.from.id);
+    ctx.state.actor = actor;
+    let entry = traffic.get(actor);
+    if (!entry || entry.until < Date.now())
+      traffic.set(actor, (entry = { until: Date.now() + 10000, count: 0 }));
+    if (++entry.count > 10) return;
+    if (ctx.callbackQuery) await ctx.answerCbQuery().catch(() => {});
+    return next();
+  });
+  async function account(ctx, action) {
+    const actor = ctx.state.actor;
+    sessions.delete(actor);
+    const data = await post("/account", {
+      actor,
+      firstName: ctx.from.first_name,
+      username: ctx.from.username,
+    });
+    const link = "https://t.me/" + name + "?start=" + data.code;
+    if (action === "share")
+      return ctx.reply(
+        "Havolangizni do‘stlaringizga yuboring:",
+        keyboard([
+          [
+            Markup.button.url(
+              "Ulashish",
+              "https://t.me/share/url?url=" +
+                encodeURIComponent(link) +
+                "&text=" +
+                encodeURIComponent("Menga anonim xabar yozing!"),
+            ),
+          ],
+        ]),
+      );
+    if (action === "stats")
+      return ctx.reply("📊 Qabul qilingan xabarlar: " + data.received, menu);
+    return ctx.reply(
+      data.welcome + "\n\n🔗 Shaxsiy havolangiz:\n" + link,
+      menu,
+    );
+  }
+  bot.start(async (ctx) => {
+    const actor = ctx.state.actor;
+    sessions.delete(actor);
+    const code = ctx.startPayload;
+    if (!code) return account(ctx);
+    const data = await post("/open", { actor, code });
+    sessions.set(actor, { code, until: Date.now() + 600000 });
+    return ctx.reply(
+      data.welcome +
+        "\n\nAnonim xabaringizni yozing (ko‘pi bilan " +
+        data.maxLength +
+        " belgi). Shaxsiy ma’lumot kiritmang.\nBekor qilish: /cancel",
+    );
+  });
+  bot.command("cancel", (ctx) => {
+    sessions.delete(ctx.state.actor);
+    return ctx.reply("Bekor qilindi.", menu);
+  });
+  bot.help((ctx) => ctx.reply(help, menu));
+  bot.action(/^(link|stats|share)$/, (ctx) => account(ctx, ctx.match[1]));
+  bot.action(/^(help|about)$/, (ctx) =>
+    ctx.reply(ctx.match[1] === "help" ? help : about, menu),
+  );
+  bot.action(/^reply:([a-f0-9]{24})$/, (ctx) => {
+    sessions.set(ctx.state.actor, {
+      id: ctx.match[1],
+      until: Date.now() + 600000,
+    });
+    return ctx.reply(
+      "↩️ Anonim javobingizni yozing. Shaxsiy ma’lumot kiritmang. Bekor qilish uchun /cancel ni bosing.",
+    );
+  });
+  bot.action(/^report:([a-f0-9]{24})$/, (ctx) =>
+    ctx.reply(
+      "Shikoyat sababini tanlang:",
+      keyboard(
+        [
+          ["Spam", "spam"],
+          ["Haqorat", "abuse"],
+          ["Boshqa", "other"],
+        ].map(([label, key]) => [button(label, key + ":" + ctx.match[1])]),
+      ),
+    ),
+  );
+  bot.action(/^(spam|abuse|other):([a-f0-9]{24})$/, async (ctx) => {
+    await post("/report", {
+      actor: ctx.state.actor,
+      id: ctx.match[2],
+      reason: ctx.match[1],
+    });
+    return ctx.reply("Shikoyatingiz qabul qilindi.");
+  });
+  bot.on("message", async (ctx) => {
+    const actor = ctx.state.actor,
+      session = sessions.get(actor);
+    if (!session || session.until < Date.now()) return ctx.reply(help, menu);
+    const content = ctx.message.text?.trim();
+    if (!content || content.startsWith("/") || ctx.message.forward_origin)
+      return ctx.reply("Faqat o‘zingiz yozgan matn yoki emoji yuboring.");
+    sessions.delete(actor);
+    let msg;
+    try {
+      msg = session.id
+        ? await post("/reply", { actor, id: session.id, content })
+        : await post("/messages", { actor, code: session.code, content });
+    } catch (e) {
+      if (e.response?.data?.error !== "expired" && !sessions.has(actor))
+        sessions.set(actor, session);
+      throw e;
+    }
+    try {
+      await ctx.telegram.sendMessage(
+        msg.chat,
+        (session.id
+          ? "↩️ Anonim javob!\n\n"
+          : "📨 Yangi anonim xabar oldingiz!\n\n") + msg.content,
+        {
+          ...keyboard([
+            [button("↩️ Javob berish", "reply:" + msg.id)],
+            [button("🚩 Shikoyat qilish", "report:" + msg.id)],
+          ]),
+          protect_content: true,
+          link_preview_options: { is_disabled: true },
+        },
+      );
+    } catch {
+      await post("/delivery", { id: msg.id, ok: false }).catch(() => {});
+      return ctx.reply("Yetkazib berishni tasdiqlab bo‘lmadi.", menu);
+    }
+    for (let n = 0; n < 3; n++) {
+      try {
+        await post("/delivery", { id: msg.id, ok: true });
+        break;
+      } catch {
+        if (n === 2) console.error("Delivery acknowledgement failed");
+      }
+    }
+    return ctx.reply("✅ Xabaringiz yetkazildi!", menu);
+  });
+  bot.catch(async (e, ctx) => {
+    await ctx
+      .reply(
+        errors[e.response?.data?.error] ||
+          "Xatolik yuz berdi. Keyinroq urinib ko‘ring.",
+      )
+      .catch(() => {});
+  });
+  return bot;
+}

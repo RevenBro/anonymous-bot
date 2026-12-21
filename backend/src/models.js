@@ -1,0 +1,91 @@
+import { Schema, model } from "mongoose";
+const ref = (name) => ({
+  type: Schema.Types.ObjectId,
+  ref: name,
+  required: true,
+});
+const make = (name, fields, indexes = []) => {
+  const schema = new Schema(fields, {
+    timestamps: true,
+    versionKey: false,
+    strict: "throw",
+  });
+  for (const index of indexes) schema.index(index);
+  return model(name, schema);
+};
+const unique = { type: String, required: true, unique: true };
+export const User = make(
+  "User",
+  {
+    telegramId: { ...unique, select: false },
+    username: String,
+    firstName: String,
+    referralCode: unique,
+    isBlocked: { type: Boolean, default: false },
+  },
+  [{ createdAt: -1 }, { isBlocked: 1 }, { username: 1 }],
+);
+export const Message = make(
+  "Message",
+  {
+    recipientId: { ...ref("User"), required: false },
+    content: { type: String, required: true, maxlength: 3500 },
+    messageType: { type: String, default: "text", enum: ["text"] },
+    delivered: { type: Boolean, default: false },
+    expiresAt: { type: Date, expires: 0 },
+    isReported: { type: Boolean, default: false },
+    moderationStatus: {
+      type: String,
+      default: "pending",
+      enum: ["pending", "reviewed", "inappropriate"],
+    },
+    flags: [String],
+  },
+  [
+    { recipientId: 1, delivered: 1, createdAt: -1 },
+    { delivered: 1, createdAt: -1 },
+    { isReported: 1, moderationStatus: 1, createdAt: -1 },
+  ],
+);
+export const Report = make("Report", {
+  messageId: { ...ref("Message"), unique: true },
+  reason: String,
+  status: String,
+});
+export const Admin = make("Admin", {
+  username: unique,
+  email: unique,
+  passwordHash: { type: String, required: true, select: false },
+  role: { type: String, enum: ["owner", "moderator"] },
+  isActive: { type: Boolean, default: true },
+  version: { type: Number, default: 0 },
+});
+export const Settings = make("Settings", {
+  _id: String,
+  enabled: { type: Boolean, default: true },
+  maintenance: { type: Boolean, default: false },
+  maxLength: { type: Number, default: 1500 },
+  maxMessages: { type: Number, default: 5 },
+  intervalSeconds: { type: Number, default: 60 },
+  welcome: {
+    type: String,
+    default: "Assalomu alaykum! Bu yerda anonim xabar yuborishingiz mumkin.",
+  },
+});
+export const Audit = make(
+  "Audit",
+  { actor: String, action: String, target: String },
+  [{ createdAt: -1 }],
+);
+export const settings = () =>
+  Settings.findById("global")
+    .lean()
+    .then(
+      (doc) =>
+        doc ??
+        Settings.findByIdAndUpdate(
+          "global",
+          { $setOnInsert: { _id: "global" } },
+          { upsert: true, returnDocument: "after" },
+        ).lean(),
+    );
