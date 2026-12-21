@@ -84,6 +84,22 @@ function routeFor(key, who) {
   check(r && r.to === who && r.until > Date.now(), 404, "expired");
   return r;
 }
+bot.post("/archive", async (req, res) => {
+  const data = parse({ actor, before: id.optional() }, req.body);
+  const { user } = await available(data.actor);
+  if (!user) return res.json({ items: [] });
+  const rows = await Message.find({
+    recipientId: user._id,
+    delivered: true,
+    createdAt: { $gte: new Date(Date.now() - 7 * 86400000) },
+    ...(data.before ? { _id: { $lt: data.before } } : {}),
+  })
+    .select("content createdAt isReported")
+    .sort({ _id: -1 })
+    .limit(4)
+    .lean();
+  res.json({ items: rows.slice(0, 3), more: rows.length > 3 });
+});
 bot.post("/reply", async (req, res) => {
   const data = parse(
     { actor, id, content: z.string().trim().min(1).max(4096) },

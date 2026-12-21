@@ -2,6 +2,7 @@ import { Telegraf, Markup } from "telegraf";
 const button = Markup.button.callback;
 const keyboard = Markup.inlineKeyboard;
 const menu = keyboard([
+  [button("📥 Xabarlar arxivi", "archive")],
   [button("🔗 Mening anonim havolam", "link")],
   [button("📤 Havolani ulashish", "share"), button("📊 Statistikam", "stats")],
   [button("ℹ️ Bot haqida", "about"), button("❓ Yordam", "help")],
@@ -95,7 +96,57 @@ export function createBot(token, name, post) {
     sessions.delete(ctx.state.actor);
     return ctx.reply("Bekor qilindi.", menu);
   });
-  bot.help((ctx) => ctx.reply(help, menu));
+  function home(ctx) {
+    sessions.delete(ctx.state.actor);
+    return ctx.reply("🏠 Asosiy menyu\nKerakli bo‘limni tanlang.", menu);
+  }
+  bot.command("menu", home);
+  bot.action("home", home);
+  bot.action(/^archive(?::([a-f0-9]{24}))?$/, async (ctx) => {
+    const actor = ctx.state.actor;
+    sessions.delete(actor);
+    const { items, more } = await post("/archive", {
+      actor,
+      before: ctx.match[1],
+    });
+    if (!items.length)
+      return ctx.reply(
+        "📥 So‘nggi 7 kunda havolangiz orqali xabar kelmagan.",
+        menu,
+      );
+    for (const m of items) {
+      const date = new Date(m.createdAt).toLocaleString("en-GB", {
+        timeZone: "Asia/Tashkent",
+        dateStyle: "short",
+        timeStyle: "short",
+      });
+      await ctx.reply("📥 " + date + " · Toshkent\n\n" + m.content, {
+        protect_content: true,
+        link_preview_options: { is_disabled: true },
+        ...keyboard(
+          m.isReported
+            ? []
+            : [[button("🚩 Shikoyat qilish", "report:" + m._id)]],
+        ),
+      });
+    }
+    return ctx.reply(
+      "Havolangizga kelgan xabarlar · oxirgi 7 kun",
+      keyboard([
+        ...(more
+          ? [[button("Oldingi xabarlar", "archive:" + items.at(-1)._id)]]
+          : []),
+        [button("🏠 Asosiy menyu", "home")],
+      ]),
+    );
+  });
+  bot.help((ctx) =>
+    ctx.reply(
+      help +
+        "\n/menu — asosiy menyu. Arxivda oxirgi 7 kun ichida havolangizga kelgan xabarlar ko‘rinadi.",
+      menu,
+    ),
+  );
   bot.action(/^(link|stats|share)$/, (ctx) => account(ctx, ctx.match[1]));
   bot.action(/^(help|about)$/, (ctx) =>
     ctx.reply(ctx.match[1] === "help" ? help : about, menu),

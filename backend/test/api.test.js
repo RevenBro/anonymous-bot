@@ -75,12 +75,23 @@ test("Anonymous delivery, authorization and moderation", async (t) => {
   await bot("delivery", { id, ok: true }, 204);
   assert.equal((await owner("get", "messages")).body.total, 0);
   await bot("report", { actor, id, reason: "spam" }, 404);
-  await bot("reply",{actor,id,content:"wrong"},404)
-  const reply=(await bot("reply",{actor:profile.actor,id,content:"Rahmat"})).body
-  assert.equal(reply.chat,actor)
-  await bot("delivery",{id:reply.id,ok:true},204)
-  await bot("reply",{actor:profile.actor,id,content:"again"},404)
-  assert.equal((await Message.findById(reply.id)).recipientId,undefined)
+  assert.deepEqual((await bot("archive", { actor })).body.items, []);
+  const archive = (await bot("archive", { actor: profile.actor })).body.items;
+  assert.equal(archive[0]._id, id);
+  assert.equal(archive[0].recipientId, undefined);
+  assert.equal(
+    (await bot("archive", { actor: profile.actor, before: id })).body.items
+      .length,
+    0,
+  );
+  await bot("reply", { actor, id, content: "wrong" }, 404);
+  const reply = (
+    await bot("reply", { actor: profile.actor, id, content: "Rahmat" })
+  ).body;
+  assert.equal(reply.chat, actor);
+  await bot("delivery", { id: reply.id, ok: true }, 204);
+  await bot("reply", { actor: profile.actor, id, content: "again" }, 404);
+  assert.equal((await Message.findById(reply.id)).recipientId, undefined);
   for (let i = 0; i < 2; i++)
     await bot("report", { actor: profile.actor, id, reason: "spam" }, 204);
   assert.equal(await Report.countDocuments(), 1);
