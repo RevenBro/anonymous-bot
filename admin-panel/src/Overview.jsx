@@ -46,11 +46,27 @@ export default function Overview({ data: d }) {
           ["Active users", d.active, Activity],
           ["Blocked users", d.blocked, UserRoundX],
           ["Reported", d.reported, Flag],
-        ].map(([label, n, Icon]) => (
+        ].map(([label, n, Icon], index) => (
           <div className="card" key={label}>
             <div className="row">
               <p className="text-sm">{label}</p>
-              <Icon size={18} color="var(--accent)" />
+              <Icon
+                size={32}
+                style={{
+                  padding: 7,
+                  borderRadius: 10,
+                  background: [
+                    "#ece9ff",
+                    "#e2f3ff",
+                    "#daf8eb",
+                    "#ffedd5",
+                    "#ffe4ec",
+                  ][index],
+                }}
+                color={
+                  ["#5840c6", "#0369a1", "#047857", "#b45309", "#be123c"][index]
+                }
+              />
             </div>
             <b className="block text-3xl mt-3">{n.toLocaleString()}</b>
           </div>

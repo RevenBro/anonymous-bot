@@ -23,6 +23,11 @@ import {
   LifeBuoy,
 } from "lucide-react";
 import "./mini.css";
+import { Daily, Mascot } from "./Daily";
+function share(url, text) {
+  const query = new URLSearchParams({ url, text });
+  tg.openTelegramLink("https://t.me/share/url?" + query);
+}
 const tg = window.Telegram?.WebApp;
 tg?.ready();
 tg?.expand();
@@ -132,8 +137,23 @@ function App() {
     if (!guest) run(home);
   }, []);
   useEffect(() => {
+    const back = tg?.BackButton;
+    if (!back || !tg.isVersionAtLeast("6.1")) return;
+    if (!thread && !page && !palette) {
+      back.hide();
+      return;
+    }
+    const handle = () => {
+      if (!busy) run(() => go(thread ? 2 : page === 5 ? 4 : 0));
+    };
+    back.show();
+    back.onClick(handle);
+    return () => back.offClick(handle);
+  }, [page, thread, palette, busy]);
+  useEffect(() => {
     document.documentElement.dataset.mode = dark ? "dark" : "light";
-    if(tg?.isVersionAtLeast?.("6.9"))tg.setHeaderColor(dark ? "#101123" : "#f5f6fc");
+    if (tg?.isVersionAtLeast?.("6.9"))
+      tg.setHeaderColor(dark ? "#101123" : "#f5f6fc");
   }, [dark]);
   useEffect(() => {
     if (!note) return;
@@ -230,7 +250,15 @@ function App() {
       <header>
         <Logo />
         <div className="line">
-          <button aria-label="Yangilash" onClick={click(() => go(page))}>
+          <button
+            disabled={busy}
+            aria-label="Yangilash"
+            onClick={click(async () =>
+              thread
+                ? open(await api("thread", { id: thread.last }))
+                : go(page),
+            )}
+          >
             <RefreshCw />
           </button>
           <button
@@ -311,18 +339,8 @@ function App() {
                 </div>
               </section>
             )}
-            <section className="hero">
-              <svg viewBox="0 0 160 140" aria-hidden="true">
-                <path
-                  d="M0 119Q54 156 92 73"
-                  stroke="white"
-                  strokeDasharray="5 5"
-                  fill="none"
-                />
-                <path fill="#fff" d="M18 58L147 13L78 76Z" />
-                <path fill="#b8b8fe" d="M78 76L147 13L81 108Z" />
-                <path fill="#ededff" d="M88 80L147 13L120 108Z" />
-              </svg>
+            <section className="hero inboxHero">
+              <Mascot />
               <div className="line">
                 <Link2 /> Shaxsiy havolam
               </div>
@@ -346,20 +364,14 @@ function App() {
                   <Copy /> Nusxalash
                 </button>
                 <button
-                  onClick={() =>
-                    tg.openTelegramLink(
-                      "https://t.me/share/url?url=" +
-                        encodeURIComponent(link) +
-                        "&text=" +
-                        encodeURIComponent("Menga anonim xabar yozing!"),
-                    )
-                  }
+                  onClick={() => share(link, "Menga anonim xabar yozing!")}
                 >
                   <Send /> Ulashish
                 </button>
               </div>
             </section>
             {stats}
+            <Daily items={data.questions} link={link} onShare={share} />
             {[
               [1, "Xabarlar arxivi", t.archive + " kun"],
               [2, "Anonim suhbatlar", "Javob berish"],
@@ -412,6 +424,7 @@ function App() {
                     <small>{date(m.createdAt)}</small>
                     {m.photo && <Image />}
                   </div>
+                  {m.question && <h3 className="asked">{m.question}</h3>}
                   <article dir="auto">{m.content}</article>
                   <button
                     disabled={m.isReported}

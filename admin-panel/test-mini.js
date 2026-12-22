@@ -15,7 +15,7 @@ try {
   await p.route("https://telegram.org/**", (r) =>
     r.fulfill({
       contentType: "text/javascript",
-      body: "window.Telegram={WebApp:{initData:'test',ready(){},expand(){}}}",
+      body: "window.Telegram={WebApp:{initData:'test',ready(){},expand(){},openTelegramLink(url){window.lastShared=url}}}",
     }),
   );
   await p.route("**/api/mini", (r) => {
@@ -23,6 +23,16 @@ try {
     const data = {
       home: {
         name: "Aziz",
+        questions: [
+          {
+            question: "Meni uchta so‘z bilan qanday ta’riflaysiz?",
+            payload: "q0_example",
+          },
+          {
+            question: "Menga qaysi qo‘shiqni tavsiya qilasiz?",
+            payload: "q1_example",
+          },
+        ],
         total: 0,
         design: "iris",
         link: "https://t.me/unitbot?start=example",
@@ -43,6 +53,14 @@ try {
   await p.getByText("Salom, Aziz!").waitFor();
   if (process.env.PREVIEW_PATH)
     await p.screenshot({ path: process.env.PREVIEW_PATH });
+  await button("Boshqasi").click();
+  await button("Savolni ulashish").click();
+  const shared = new URL(await p.evaluate(() => window.lastShared));
+  assert.equal(
+    shared.searchParams.get("url"),
+    "https://t.me/unitbot?start=q1_example",
+  );
+  assert.match(shared.searchParams.get("text"), /qo‘shiq/);
   for (const width of [375, 320, 768]) {
     await p.setViewportSize({ width, height: 812 });
     await button("Rang rejimi").click();

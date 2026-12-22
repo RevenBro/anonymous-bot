@@ -54,7 +54,7 @@ header,
   justify-content: space-between;
 }
 header {
-  padding: 18px 0 25px;
+  padding: 14px 0 16px;
 }
 .brand {
   font-size: 18px;
@@ -165,13 +165,38 @@ form,
   padding: 22px;
   box-shadow: 0 10px 30px #4425c71c;
 }
-.hero > svg[viewBox="0 0 160 140"] {
+.inboxHero {
+  background:
+    radial-gradient(ellipse at 91% 0%, #ffffff24, transparent 53%),
+    linear-gradient(134deg, var(--a), var(--b));
+  isolation: isolate;
+  border-radius: 25px;
+  padding: 18px;
+}
+.inboxHero::before {
+  content: "";
   position: absolute;
-  right: 6px;
-  top: 9px;
-  width: 36%;
+  inset: 0;
+  z-index: -1;
+  background: repeating-radial-gradient(
+    circle at 83% 25%,
+    transparent 0 30px,
+    #ffffff18 31px,
+    transparent 32px
+  );
+}
+.inboxHero h2 {
+  font-size: clamp(22px, 6.9vw, 30px);
+  letter-spacing: -0.045em;
+  margin: 9px 0 14px;
+}
+.hero .mascot {
+  position: absolute;
+  right: 3px;
+  top: 2px;
+  width: min(36%, 136px);
   height: auto;
-  transform: rotate(-7deg);
+  filter: drop-shadow(0 9px 12px #24157440);
 }
 .hero .line {
   font-size: 13px;
@@ -219,6 +244,111 @@ form,
 .metrics strong {
   display: block;
   font-size: 24px;
+}
+.metrics {
+  gap: 0;
+  border: 1px solid var(--line);
+  border-radius: 19px;
+  background: var(--panel);
+  padding: 12px 0;
+}
+.metrics section {
+  padding: 0 4px;
+  box-shadow: none;
+  border: none;
+  border-radius: 0;
+  background: none;
+}
+.metrics section + section {
+  border-left: 1px solid var(--line);
+}
+.metrics strong {
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+  margin-top: 3px;
+  letter-spacing: -0.04em;
+}
+.daily {
+  background: linear-gradient(125deg, var(--panel) 55%, var(--soft));
+  border-radius: 22px;
+}
+.daily strong {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--accent);
+}
+.daily small {
+  font-variant-numeric: tabular-nums;
+}
+.daily h3,
+.asked {
+  font-size: 19px;
+  letter-spacing: -0.035em;
+  line-height: 1.27;
+  margin: 13px 0 16px;
+  text-wrap: balance;
+}
+.daily button {
+  min-height: 42px;
+  font-size: 13px;
+  gap: 6px;
+}
+.daily button:last-child {
+  padding: 10px 14px;
+  background: var(--a);
+  color: white;
+}
+.daily svg {
+  width: 17px;
+}
+@media (max-width: 350px) {
+  .daily {
+    padding: 13px;
+  }
+  .daily button {
+    font-size: 12px;
+  }
+  .daily button:last-child {
+    padding: 9px;
+  }
+  .daily .row {
+    gap: 4px;
+  }
+}
+.card.row .line svg {
+  border-radius: 12px;
+  background: var(--soft);
+  padding: 8px;
+  width: 36px;
+  height: 36px;
+}
+.card.row {
+  padding: 12px;
+  gap: 6px;
+  border-radius: 18px;
+}
+.card.row .line {
+  font-size: 13px;
+}
+.card.row small {
+  font-size: 12px;
+}
+.mine {
+  border-bottom-right-radius: 5px;
+}
+.their {
+  border-bottom-left-radius: 5px;
+}
+textarea,
+input {
+  font-size: 16px;
+}
+button:focus-visible {
+  outline: 3px solid var(--accent);
 }
 .card {
   justify-content: space-between;
