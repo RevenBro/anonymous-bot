@@ -137,6 +137,7 @@ export function membership(bot, actor, available) {
       invites: user.invites,
       rewards,
       code: user.referralCode,
+      alias: user.alias,
       maxLength: cfg.maxLength,
     });
   });

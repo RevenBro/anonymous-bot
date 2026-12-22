@@ -19,9 +19,9 @@ const prompts = [
 ];
 export const destination = z
   .string()
-  .regex(/^(?:q\d{1,3}_)?[A-Za-z0-9_-]{22}$/);
+  .regex(/^(?:(?:q\d{1,3}_)?[A-Za-z0-9_-]{22}|[a-z][a-z0-9_]{3,17})$/);
 export function decodeDestination(value) {
-  if (value.length === 22) return { code: value };
+  if (value.length <= 22) return { code: value };
   const [prefix] = value.split("_");
   const question = prompts[Number(prefix.slice(1))];
   check(question, 404, "missing");

@@ -122,6 +122,7 @@ bot.post("/account", async (req, res) => {
   check(!owner.isBlocked, 403, "blocked");
   res.json({
     code: owner.referralCode,
+    alias: owner.alias,
     welcome: cfg.welcome,
     received: await Message.countDocuments({
       recipientId: owner._id,
@@ -129,10 +130,45 @@ bot.post("/account", async (req, res) => {
     }),
   });
 });
+bot.post("/alias", async (req, res) => {
+  const { actor: who, alias } = parse(
+    { actor, alias: z.string().regex(/^[a-z][a-z0-9_]{3,17}$/) },
+    req.body,
+  );
+  const { user } = await available(who);
+  check(user, 404, "register");
+  if (user.alias === alias) return res.json({ alias });
+  check(plan(user).premium, 403, "premium");
+  check(
+    !/^(premium|admin|support|telegram|help|start|botfather|settings|official)$/.test(
+      alias,
+    ),
+    409,
+    "taken",
+  );
+  limit("alias" + who, 6, 600);
+  // Never recycle a published name. Old links must never reach another inbox.
+  try {
+    const saved = await User.findOneAndUpdate(
+      {
+        _id: user._id,
+        alias: { $exists: false },
+        premiumUntil: { $gt: new Date() },
+        isBlocked: false,
+      },
+      { $set: { alias } },
+    );
+    check(saved, 409, "assigned");
+  } catch (e) {
+    if (e.code === 11000) check(false, 409, "taken");
+    throw e;
+  }
+  res.json({ alias });
+});
 async function resolve(who, ref) {
   const { cfg, user } = await available(who);
   const owner = await User.findOne({
-    referralCode: ref,
+    ...(ref.length === 22 ? { referralCode: ref } : { alias: ref }),
     isBlocked: false,
   }).select("+telegramId");
   check(owner, 404, "missing");

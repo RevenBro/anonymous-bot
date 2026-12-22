@@ -227,9 +227,18 @@ test("Anonymous delivery, authorization and moderation", async (t) => {
   const now = Date.now();
   const clock = t.mock.method(Date, "now", () => now + 31000);
   const redeem = { actor: profile.actor, code: "bonus" };
+  const alias = { actor: profile.actor, alias: "aziz_01" };
+  await bot("alias", alias, 403);
   assert.equal((await bot("promo", redeem)).body.premium, true);
+  await bot("alias", { ...alias, alias: "premium" }, 409);
+  await bot("alias", alias);
+  await bot("alias", { ...alias, alias: "othername" }, 409);
+  await bot("open", { actor, code: alias.alias });
+  await bot("open", { actor: profile.actor, code: alias.alias }, 400);
   await bot("promo", redeem, 400);
   await owner("patch", "users/" + uid + "/premium", { days: 0 }, 204);
+  await bot("open", { actor, code: alias.alias });
+  await bot("open", { actor, code });
   assert.equal((await bot("plan", { actor: profile.actor })).body.daily, 30);
   for (const who of ["711", "712", "712", "713"])
     await bot("account", { actor: who, firstName: "Guest", invite: code });

@@ -130,7 +130,10 @@ export function mini({ post, telegram, renderStory }) {
         days,
         design: account.design,
         link:
-          "https://t.me/" + process.env.BOT_USERNAME + "?start=" + tier.code,
+          "https://t.me/" +
+          process.env.BOT_USERNAME +
+          "?start=" +
+          (tier.alias || tier.code),
       });
     }
     if (action === "design") {

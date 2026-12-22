@@ -8,6 +8,10 @@ const button = Markup.button.callback;
 const keyboard = Markup.inlineKeyboard;
 const reactions = ["❤️", "😂", "👍", "😮", "😢"];
 const menu = keyboard([
+  [button("🔗 Havolam", "link"), button("📤 Ulashish", "share")],
+  [button("📥 Arxiv", "archive"), button("💬 Suhbatlar", "chats")],
+  [button("✨ Kun savoli", "daily:0"), button("📊 Statistika", "stats")],
+  [button("💎 Premium", "premium"), button("🗺 Bot xaritasi", "help")],
   ...(process.env.RENDER_EXTERNAL_URL
     ? [
         [
@@ -18,20 +22,16 @@ const menu = keyboard([
         ],
       ]
     : []),
-  [button("💎 Premium", "premium"), button("🎁 Taklif qilish", "invite")],
-  [button("🎟 Promokod", "promo")],
-  [button("✨ Kun savoli", "daily:0")],
-  [button("💬 Suhbatlar", "chats"), button("📥 Arxiv", "archive")],
-  [button("🔗 Havolam", "link"), button("🔳 QR-kod", "qr")],
-  [button("📤 Havolani ulashish", "share"), button("📊 Statistikam", "stats")],
-  [button("ℹ️ Bot haqida", "about"), button("❓ Yordam", "help")],
 ]);
 const help =
   "Shaxsiy havola olish uchun /start ni bosing. Xabar yuborish uchun do‘stingiz havolasini oching va matn kiriting. Bekor qilish uchun /cancel ni bosing.";
 const about =
   "Bot yuboruvchining profilini ko‘rsatmaydi. Shaxsiy ma’lumot yozmang. Shikoyat qilingan xabarlarni moderatorlar o‘qishi mumkin.";
 const errors = {
-  premium: "Bu dizayn Premium uchun. Tariflarni ko‘rish: /premium",
+  premium: "Bu imkoniyat Premium uchun. Tariflar /premium",
+  taken:
+    "Bu nom band yoki xizmat uchun ajratilgan. /nom orqali boshqasini tanlang.",
+  assigned: "Havolangiz nomi allaqachon tanlangan. Uni /start orqali ko‘ring.",
   noCaption: "Izohsiz suratdan matnli kartochka yaratib bo‘lmaydi.",
   register: "Avval /start orqali shaxsiy havolangizni oling.",
   promo: "Promokod yaroqsiz, muddati tugagan yoki avval ishlatilgan.",
@@ -81,7 +81,7 @@ export function createBot(token, name, post) {
       invite,
       username: ctx.from.username,
     });
-    const link = personalLink(name, data.code);
+    const link = personalLink(name, data.alias || data.code);
     if (action === "qr")
       return ctx.replyWithPhoto(
         { source: await qr(link), filename: "anonim-qr.png" },
@@ -105,8 +105,20 @@ export function createBot(token, name, post) {
     if (action === "stats")
       return ctx.reply("📊 Qabul qilingan xabarlar: " + data.received, menu);
     return ctx.reply(
-      data.welcome + "\n\n🔗 Shaxsiy havolangiz:\n" + link,
-      menu,
+      data.welcome +
+        "\n\n🔗 Shaxsiy havolangiz\n" +
+        link +
+        (data.alias
+          ? "\n\nDoimiy havola\n" + personalLink(name, data.code)
+          : "") +
+        "\n\nHavolani ulashing va anonim xabar oling.\n🗺 /help — bot xaritasi va qo‘llanma",
+      action === "link"
+        ? keyboard([
+            [button("📤 Ulashish", "share"), button("🔳 QR-kod", "qr")],
+            ...(data.alias ? [] : [[button("💎 Nom tanlash", "alias")]]),
+            [button("🏠 Menyu", "home")],
+          ])
+        : menu,
     );
   }
   bot.start(async (ctx) => {
@@ -136,7 +148,10 @@ export function createBot(token, name, post) {
   });
   function home(ctx) {
     sessions.delete(ctx.state.actor);
-    return ctx.reply("🏠 Asosiy menyu\nKerakli bo‘limni tanlang.", menu);
+    return ctx.reply(
+      "🏠 Asosiy menyu\n🗺 /help — bot xaritasi va batafsil qo‘llanma",
+      menu,
+    );
   }
   bot.command("menu", home);
   async function daily(ctx, index = 0) {
@@ -193,8 +208,18 @@ export function createBot(token, name, post) {
         (p.premium ? 30 : 3) +
         " ta/kun\nStories: " +
         (p.premium ? 33 : 3) +
-        " dizayn\n\n💎 Premium bilan kuniga 200 ta xabar, 30 ta rasm, 90 kunlik arxiv va 30 ta qo‘shimcha Stories dizayni. Anonimlik ikkala tarifda ham saqlanadi.",
+        " dizayn\n\n💎 Premium bilan havolangizga nom tanlaysiz. Kuniga 200 ta xabar, 30 ta rasm va 90 kunlik arxiv mavjud. Anonimlik ikkala tarifda ham saqlanadi.",
       keyboard([
+        ...(p.premium
+          ? [
+              [
+                button(
+                  p.alias ? "🔗 Havolam" : "🔗 Nom tanlash",
+                  p.alias ? "link" : "alias",
+                ),
+              ],
+            ]
+          : []),
         ...Object.entries(p.prices).map(([days, stars]) => [
           button(days + " kun · " + stars + " ⭐", "buy:" + days),
         ]),
@@ -375,18 +400,61 @@ export function createBot(token, name, post) {
       ]),
     );
   });
-  bot.help((ctx) =>
-    ctx.reply(
-      help +
-        "\n/menu — asosiy menyu. /premium — tariflar. /qr — shaxsiy QR-kod. Havolangizga kelgan xabar ostidagi 🎨 Stories tugmasi orqali kartochka yarating. Eski xabarlar uchun arxivni oching. Oddiy arxiv 7 kun, Premium arxiv 90 kun.",
+  const guide = (ctx) => {
+    sessions.delete(ctx.state.actor);
+    return ctx.reply(
+      `🗺 ANONIM SUHBAT · Bot xaritasi
+
+1 · Xabar olish
+/start — doimiy havolangizni oling. “Ulashish” orqali do‘stlarga yuboring yoki profilingizga joylang. “Havolam” ichida QR-kod va nom tanlash bor. /qr kodni darhol beradi.
+
+2 · Anonim yozish
+Do‘stingiz havolasini oching, Start ni bosing va 10 daqiqa ichida matn yoki bitta surat yuboring. O‘zingizga yozib bo‘lmaydi. /cancel yozishni bekor qiladi.
+
+3 · Suhbatlar va xavfsizlik
+Xabar ostidan javob yoki reaksiya yuboring. /chats faol suhbatlarni ochadi. Ular 24 soatgacha yoki server qayta ishga tushguncha saqlanadi. Bezovta qilgan xabarni “Shikoyat qilish” orqali yuboring. ${about}
+
+4 · Arxiv va hikoyalar
+/menu → Arxiv → 🎨 Stories → dizayn → Storyga joylash. Kartochkada 300 belgigacha matn va QR-kod bo‘ladi. Suratning faqat izohi olinadi. Joylashdan oldin shaxsiy ma’lumotlarni tekshiring. Bosiladigan stiker Telegram Premium talab qiladi.
+
+5 · Ko‘proq javob olish
+/savol — kun savolini tanlang va ulashing. “Statistika” natijalarni ko‘rsatadi. “Ilovani ochish” orqali xabarlar, suhbatlar, grafiklar va ranglarni ko‘ring.
+
+6 · Tariflar
+Oddiy — kuniga 30 xabar, 3 rasm, 7 kunlik arxiv va 3 dizayn.
+💎 Premium — kuniga 200 xabar, 30 rasm, 90 kunlik arxiv, qo‘shimcha dizaynlar va /nom orqali shaxsiy nom. Hech bir tarif yuboruvchini ko‘rsatmaydi.
+
+/premium — joriy narxlar, muddat, promokod va do‘st taklif qilish. Taklif orqali yangi hisob ochilsa, bonusga hisoblanadi. Stars to‘lovi bir martalik. /paysupport — to‘lov bo‘yicha adminga yozish.
+
+/menu — bosh menyu · /help — shu xarita`,
       menu,
-    ),
-  );
+    );
+  };
+  bot.help(guide);
+  bot.action("help", guide);
+  async function choose(ctx) {
+    const actor = ctx.state.actor;
+    sessions.delete(actor);
+    const p = await post("/plan", { actor });
+    if (p.alias) return account(ctx, "link");
+    if (!p.premium) return premium(ctx);
+    sessions.set(actor, { alias: true, until: Date.now() + 300000 });
+    return ctx.reply(
+      "🔗 Havolangizga nom bering\nMasalan, aziz_01 → " +
+        personalLink(name, "aziz_01") +
+        "\n\n4–18 belgi. Lotin harfi bilan boshlang. Raqam va _ ham mumkin. Nom hammaga ko‘rinadi. Bekor qilish /cancel",
+    );
+  }
+  bot.command("nom", choose);
+  bot.action("alias", choose);
+  bot.action(/^savealias:([a-z][a-z0-9_]{3,17})$/, async (ctx) => {
+    sessions.delete(ctx.state.actor);
+    await post("/alias", { actor: ctx.state.actor, alias: ctx.match[1] });
+    return account(ctx, "link");
+  });
   bot.command("qr", (ctx) => account(ctx, "qr"));
   bot.action(/^(link|stats|share|qr)$/, (ctx) => account(ctx, ctx.match[1]));
-  bot.action(/^(help|about)$/, (ctx) =>
-    ctx.reply(ctx.match[1] === "help" ? help : about, menu),
-  );
+  bot.action("about", (ctx) => ctx.reply(about, menu));
   bot.action(/^react:([a-f0-9]{24}):([0-4])$/, async (ctx) => {
     const emoji = reactions[Number(ctx.match[2])];
     const { chat, preview } = await post("/reaction", {
@@ -433,7 +501,27 @@ export function createBot(token, name, post) {
   bot.on("message", async (ctx) => {
     const actor = ctx.state.actor,
       session = sessions.get(actor);
-    if (!session || session.until < Date.now()) return ctx.reply(help, menu);
+    if (!session || session.until < Date.now())
+      return ctx.reply(help + "\n🗺 /help — bot xaritasi", menu);
+    if (session.alias) {
+      const value = ctx.message.text?.trim().toLowerCase() || "";
+      if (!/^[a-z][a-z0-9_]{3,17}$/.test(value))
+        return ctx.reply(
+          "Nom 4–18 belgidan iborat bo‘lsin. Masalan, aziz_01. Qayta yozing yoki /cancel bosing.",
+        );
+      sessions.delete(actor);
+      return ctx.reply(
+        personalLink(name, value) +
+          "\n\nNom faqat bir marta tanlanadi. Premium tugasa ham ishlaydi. Tasdiqlaysizmi?",
+        keyboard([
+          [
+            button("✅ Tasdiqlash", "savealias:" + value),
+            button("Boshqa nom", "alias"),
+          ],
+          [button("Bekor qilish", "home")],
+        ]),
+      );
+    }
     const photo =
       !session.ticket && !session.promo && ctx.message.photo?.at(-1);
     if (ctx.message.media_group_id)
