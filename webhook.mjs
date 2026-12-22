@@ -1,4 +1,5 @@
 import { createBot } from "./bot/src/bot.js";
+import { renderStory } from "./bot/src/story.js";
 import { timingSafeEqual } from "node:crypto";
 export async function setup(port) {
   const {
@@ -29,6 +30,7 @@ export async function setup(port) {
   return {
     post,
     telegram: bot.telegram,
+    renderStory,
     register: () =>
       bot.telegram.setWebhook(RENDER_EXTERNAL_URL + "/telegram", {
         secret_token: WEBHOOK_SECRET,

@@ -195,8 +195,23 @@ export function storyActions(bot, post, name) {
       { source, filename: "story.jpg" },
       {
         caption:
-          "Stories uchun tayyor · 9:16\nRasmni saqlab, Instagram yoki Telegram hikoyangizga joylang.",
+          "Stories uchun tayyor · 9:16\nTelegram hikoyasini oching yoki rasmni saqlang. Shaxsiy havolangiz:\n" +
+          personalLink(name, data.code),
         ...Markup.inlineKeyboard([
+          ...(process.env.RENDER_EXTERNAL_URL
+            ? [
+                [
+                  Markup.button.webApp(
+                    "📲 Storyga joylash",
+                    process.env.RENDER_EXTERNAL_URL +
+                      "/mini/?story=" +
+                      ctx.match[1] +
+                      "&design=" +
+                      design,
+                  ),
+                ],
+              ]
+            : []),
           [button("🎨 Boshqa dizayn", "styles:" + ctx.match[1])],
         ]),
       },

@@ -428,6 +428,16 @@ function App() {
                   </div>
                   {m.question && <h3 className="asked">{m.question}</h3>}
                   <article dir="auto">{m.content}</article>
+                  {!m.isReported && m.content !== "📷 Rasm" && (
+                    <button
+                      onClick={() =>
+                        (location.search = "?story=" + m._id + "&design=0")
+                      }
+                    >
+                      <Palette />
+                      Storyga joylash
+                    </button>
+                  )}
                   <button
                     disabled={m.isReported}
                     onClick={click(() => report(m._id))}
@@ -663,4 +673,82 @@ function App() {
     </main>
   );
 }
-createRoot(document.getElementById("root")).render(<App />);
+function StoryPage({ id, design }) {
+  const [card, setCard] = useState(null);
+  const [note, setNote] = useState("Kartochka tayyorlanmoqda…");
+  function open(data) {
+    try {
+      if (!tg.isVersionAtLeast("7.8") || !tg.shareToStory) throw Error();
+      const params = { text: "Menga anonim yozing 👇\n" + data.link };
+      if (data.widget)
+        params.widget_link = { url: data.link, name: "Anonim yozing" };
+      tg.shareToStory(data.media, params);
+      setNote("Ulashishdan oldin matn va havolani tekshiring.");
+    } catch {
+      setNote(
+        "Telegramni yangilang yoki rasmni saqlab, hikoyaga qo‘lda qo‘shing.",
+      );
+    }
+  }
+  useEffect(() => {
+    api("story", { id, design })
+      .then((data) => {
+        setCard(data);
+        open(data);
+      })
+      .catch(() =>
+        setNote(
+          "Kartochka ochilmadi. Botdagi arxiv va tarifingizni tekshiring.",
+        ),
+      );
+  }, [id, design]);
+  return (
+    <main>
+      <section style={{ display: "grid", gap: 12, overflowWrap: "anywhere" }}>
+        <h1>Telegram hikoyasi</h1>
+        <p role="status">{note}</p>
+        {card && (
+          <>
+            <img
+              style={{ width: "100%", maxHeight: "44vh", objectFit: "contain" }}
+              alt="QR-kodli kartochka"
+              src={card.media}
+            />
+            <button onClick={() => open(card)}>Storyga joylash</button>
+            <p>
+              {card.widget
+                ? "Havola stikeri qo‘shiladi."
+                : "Havola matnga qo‘shiladi. Bosiladigan stiker uchun Telegram Premium kerak."}
+            </p>
+            <span>{card.link}</span>
+            <button
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(card.link);
+                  setNote("Havola nusxalandi.");
+                } catch {
+                  setNote("Yuqoridagi havolani belgilab nusxalang.");
+                }
+              }}
+            >
+              <Copy />
+              Havolani nusxalash
+            </button>
+            <a download="story.jpg" href={card.media}>
+              Rasmni saqlash
+            </a>
+          </>
+        )}
+        <button onClick={() => (location.search = "")}>Bosh sahifa</button>
+      </section>
+    </main>
+  );
+}
+const query = new URLSearchParams(location.search);
+createRoot(document.getElementById("root")).render(
+  tg?.initData && query.has("story") ? (
+    <StoryPage id={query.get("story")} design={Number(query.get("design"))} />
+  ) : (
+    <App />
+  ),
+);

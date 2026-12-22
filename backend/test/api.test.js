@@ -83,9 +83,11 @@ test("Anonymous delivery, authorization and moderation", async (t) => {
   const token = randomUUID();
   process.env.BOT_TOKEN = token;
   process.env.BOT_USERNAME = "testbot";
+  process.env.RENDER_EXTERNAL_URL = "https://app.example";
   const miniApi = request(
     createApp({
       handler: (_, res) => res.sendStatus(403),
+      renderStory: async () => Buffer.from("jpeg"),
       post: async (path, params) => (await bot(path.slice(1), params)).body,
     }),
   );
@@ -116,6 +118,14 @@ test("Anonymous delivery, authorization and moderation", async (t) => {
   await mini("design", { design: "night" }, signed(), 403);
   await mini("delivery", {}, signed(), 400);
   const story = { actor: profile.actor, id, design: 0 };
+  const share = (await mini("story", { id, design: 0 })).body;
+  assert.equal(share.widget, false);
+  assert.match(share.link, /^https:\/\/t.me\/testbot\?start=/);
+  await miniApi
+    .get(new URL(share.media).pathname)
+    .expect("Content-Type", /jpeg/)
+    .expect(200);
+  await miniApi.get("/api/story/unknown.jpg").expect(404);
   assert.deepEqual((await bot("story", story)).body, {
     text: data.content,
     code,
@@ -213,6 +223,9 @@ test("Anonymous delivery, authorization and moderation", async (t) => {
     { code: "BONUS", days: 7, remaining: 2, validDays: 3 },
     201,
   );
+  // Start the membership scenario outside the messaging flood window.
+  const now = Date.now();
+  const clock = t.mock.method(Date, "now", () => now + 31000);
   const redeem = { actor: profile.actor, code: "bonus" };
   assert.equal((await bot("promo", redeem)).body.premium, true);
   await bot("promo", redeem, 400);
@@ -233,9 +246,6 @@ test("Anonymous delivery, authorization and moderation", async (t) => {
     "Hello",
   );
   await bot("story", { ...story, id: extra.id, design: 33 }, 400);
-  // The next scenario starts outside the previous 30-second flood window.
-  const now = Date.now();
-  const clock = t.mock.method(Date, "now", () => now + 31000);
   const invoice = (await bot("invoice", { actor: profile.actor, days: 30 }))
     .body;
   assert.equal(invoice.stars, 65);

@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac, timingSafeEqual, randomBytes } from "node:crypto";
 import { z } from "zod";
 import { parse, check, id } from "./http.js";
 import { Message, User } from "./models.js";
@@ -32,7 +32,17 @@ export function identity(raw, token) {
   return user;
 }
 
-export function mini({ post, telegram }) {
+// Telegram fetches the JPEG without cookies. Keep only short-lived random URLs.
+const cards = new Map();
+export function storyMedia(req, res) {
+  const card = cards.get(req.params.token);
+  if (!card || card.until <= Date.now()) return res.sendStatus(404);
+  res
+    .set("Cross-Origin-Resource-Policy", "cross-origin")
+    .type("jpeg")
+    .send(card.image);
+}
+export function mini({ post, telegram, renderStory }) {
   return async (req, res) => {
     const { init, action, input } = parse(
       {
@@ -52,6 +62,25 @@ export function mini({ post, telegram }) {
         check(false, 400, e.response?.data?.error || "unavailable");
       }
     };
+    if (action === "story") {
+      const data = parse(
+        { id, design: z.number().int().min(0).max(32) },
+        input,
+      );
+      const result = await call("story", data);
+      const link =
+        "https://t.me/" + process.env.BOT_USERNAME + "?start=" + result.code;
+      const image = await renderStory(result.text, link, data.design);
+      const key = randomBytes(32).toString("hex");
+      if (cards.size >= 48) cards.delete(cards.keys().next().value);
+      cards.set(key, { image, until: Date.now() + 300000 });
+      setTimeout(() => cards.delete(key), 300000).unref();
+      return res.json({
+        media: process.env.RENDER_EXTERNAL_URL + "/api/story/" + key + ".jpg",
+        link,
+        widget: profile.is_premium === true,
+      });
+    }
     if (action === "register") {
       await call("account", {
         firstName: profile.first_name,

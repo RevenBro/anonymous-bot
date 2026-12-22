@@ -8,7 +8,7 @@ import mongoose from "mongoose";
 import auth from "./auth.js";
 import admin from "./admin.js";
 import bot from "./bot.js";
-import { mini } from "./mini.js";
+import { mini, storyMedia } from "./mini.js";
 import { errors, check } from "./http.js";
 export function createApp(webhook) {
   const app = express();
@@ -40,6 +40,7 @@ export function createApp(webhook) {
   );
   app.use(express.json({ limit: "32kb" }));
   if (webhook) app.post("/telegram", webhook.handler);
+  app.get("/api/story/:token.jpg", storyMedia);
   if (webhook?.post)
     app.post(
       "/api/mini",

@@ -15,12 +15,17 @@ try {
   await p.route("https://telegram.org/**", (r) =>
     r.fulfill({
       contentType: "text/javascript",
-      body: "window.Telegram={WebApp:{initData:'test',ready(){},expand(){},openTelegramLink(url){window.lastShared=url}}}",
+      body: "window.Telegram={WebApp:{initData:'test',ready(){},expand(){},setHeaderColor(){},isVersionAtLeast(){return true},shareToStory(url,params){window.story=params},openTelegramLink(url){window.lastShared=url}}}",
     }),
   );
   await p.route("**/api/mini", (r) => {
     const { action } = r.request().postDataJSON();
     const data = {
+      story: {
+        media: "/test.jpg",
+        link: "https://t.me/unitbot?start=example",
+        widget: r.request().postDataJSON().input.design === 1,
+      },
       home: {
         name: "Aziz",
         questions: [
@@ -92,6 +97,16 @@ try {
         name + " " + width,
       );
     }
+  }
+  for (const design of [0, 1]) {
+    await p.goto("http://127.0.0.1:4219/mini/?story=abc&design=" + design);
+    await button("Storyga joylash").waitFor();
+    const params = await p.evaluate(() => window.story);
+    assert.match(params.text, /start=example/);
+    assert.equal(
+      params.widget_link?.url,
+      design ? "https://t.me/unitbot?start=example" : undefined,
+    );
   }
   assert.deepEqual(errors, []);
   console.log("Mini App mobile navigation and themes passed");
