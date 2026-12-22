@@ -1,4 +1,5 @@
 import { Telegraf, Markup } from "telegraf";
+import { createHash } from "node:crypto";
 import { storyActions } from "./story.js";
 import { personalLink, qr } from "./qr.js";
 import { receivePhoto } from "./photo.js";
@@ -250,17 +251,22 @@ export function createBot(token, name, post) {
       [button("Suhbatni tugatish", "end:" + last)],
       [button("⬅️ Suhbatlar", "chats")],
     );
-    return ctx.reply(
-      "💬 So‘nggi xabarlar\n\n" +
-        items
-          .map((m) => (m.mine ? "Siz" : "Anonim") + " › " + m.text)
-          .join("\n\n"),
-      {
-        ...keyboard(rows),
-        protect_content: true,
-        link_preview_options: { is_disabled: true },
-      },
-    );
+    let chunk = "💬 So‘nggi xabarlar";
+    for (const m of items) {
+      const line = (m.mine ? "Siz" : "Anonim") + " › " + m.text;
+      if (chunk.length + line.length + 2 > 4096) {
+        await ctx.reply(chunk, {
+          protect_content: true,
+          link_preview_options: { is_disabled: true },
+        });
+        chunk = line;
+      } else chunk += "\n\n" + line;
+    }
+    return ctx.reply(chunk, {
+      ...keyboard(rows),
+      protect_content: true,
+      link_preview_options: { is_disabled: true },
+    });
   });
   bot.action(/^end:([a-f0-9]{24})$/, (ctx) =>
     ctx.reply(
@@ -433,7 +439,16 @@ export function createBot(token, name, post) {
       }
     }
     try {
-      const body = { actor, content, ...(photo ? { photo: true } : {}) };
+      const body = {
+        actor,
+        content,
+        ...(photo
+          ? {
+              photo: true,
+              digest: createHash("sha256").update(image.source).digest("hex"),
+            }
+          : {}),
+      };
       msg = session.id
         ? await post("/reply", { ...body, id: session.id })
         : await post("/messages", { ...body, code: session.code });

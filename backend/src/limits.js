@@ -13,9 +13,13 @@ export function limit(key, max, seconds) {
     bucket = { count: 0, until: Date.now() + seconds * 1000 };
     windows.set(key, bucket);
   }
-  check(++bucket.count <= max, 429, "slow");
+  check(bucket.count < max, 429, "slow");
+  bucket.count++;
+  return () => {
+    bucket.count--;
+  };
 }
-export function inspect(actor, text, config) {
+export function inspect(actor, text, config, photoHash) {
   const normalized = text
     .normalize("NFKC")
     .toLowerCase()
@@ -25,11 +29,6 @@ export function inspect(actor, text, config) {
   check(text.length <= config.maxLength, 400, "length");
   limit("send" + actor, config.maxMessages, config.intervalSeconds);
   limit("burst" + actor, 1, 2);
-  limit(
-    "dup" + actor + ":" + createHash("sha256").update(normalized).digest("hex"),
-    1,
-    120,
-  );
   check(
     (normalized.match(/https?:\/\/|www\.|t\.me\//g) || []).length < 3 &&
       !/(.)\1{19}/u.test(normalized),
@@ -37,15 +36,33 @@ export function inspect(actor, text, config) {
     "spam",
   );
   const flags = [];
-  // A transient UTC-day counter. Never attach quota usage to an owner record.
-  limit(
-    "daily:" + Math.floor(Date.now() / 86400000) + ":" + actor,
-    config.daily,
-    86400,
-  );
+  // Only delivered messages consume the daily quota. Keep flood limits on attempts.
+  const undo = [];
+  function rollback() {
+    while (undo.length) undo.pop()();
+  }
+  const day = Math.floor((Date.now() + 18000000) / 86400000) + ":" + actor;
+  try {
+    undo.push(
+      limit(
+        "dup" +
+          actor +
+          ":" +
+          (photoHash || createHash("sha256").update(normalized).digest("hex")),
+        1,
+        120,
+      ),
+    );
+    if (photoHash)
+      undo.push(limit("photo:" + day, config.daily === 200 ? 30 : 3, 86400));
+    undo.push(limit("daily:" + day, config.daily, 86400));
+  } catch (err) {
+    rollback();
+    throw err;
+  }
   if (/https?:\/\/|www\.|t\.me\/|free money|tez boy/.test(normalized))
     flags.push("Possible spam");
   if (/kill you|ahmoq|idiot|o[‘'’ʻ]?ldiraman/.test(normalized))
     flags.push("Possible abuse");
-  return flags;
+  return { flags, rollback };
 }

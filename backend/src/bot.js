@@ -9,16 +9,41 @@ import { membership, extend, rewards, plan } from "./premium.js";
 const code = z.string().regex(/^[A-Za-z0-9_-]{22}$/);
 const actor = z.string().regex(/^[1-9][0-9]{0,15}$/);
 const photo = z.boolean().optional();
-function inspectMessage(data, cfg) {
-  if (data.photo) {
-    check(data.content.length <= 900, 400, "length");
-    limit(
-      "photo:" + Math.floor(Date.now() / 86400000) + ":" + data.actor,
-      cfg.daily === 200 ? 30 : 3,
-      86400,
-    );
+const digest = z
+  .string()
+  .regex(/^[a-f0-9]{64}$/)
+  .optional();
+async function prepare(data, cfg, recipientId, route) {
+  if (data.photo) check(data.content.length <= 900, 400, "length");
+  check(Boolean(data.photo) === Boolean(data.digest));
+  const { flags, rollback } = inspect(
+    data.actor,
+    data.content,
+    cfg,
+    data.digest,
+  );
+  if (route.previous) routes.get(route.previous).used = true;
+  try {
+    const message = await Message.create({
+      recipientId,
+      messageType: data.photo ? "photo" : "text",
+      content: data.content,
+      flags,
+      expiresAt: new Date(Date.now() + 3600000),
+    });
+    routes.set(message.id, {
+      ...route,
+      from: data.actor,
+      rollback,
+      until: Date.now() + 86400000,
+    });
+    return { id: message.id, chat: route.to, content: data.content };
+  } catch (error) {
+    rollback();
+    const prior = routes.get(route.previous);
+    if (prior) prior.used = false;
+    throw error;
   }
-  return inspect(data.actor, data.content, cfg);
 }
 const bot = Router();
 bot.use((req, res, next) => {
@@ -230,7 +255,7 @@ bot.post("/thread", async (req, res) => {
     .filter((m) => routes.has(m.id))
     .map((m) => ({
       mine: routes.get(m.id).from === data.actor,
-      text: m.content.slice(0, 480),
+      text: m.content,
     }));
   check(items.length && routes.has(last) && !thread.closed, 404, "expired");
   res.json({ items, last, turn: routes.get(last).to === data.actor });
@@ -260,7 +285,7 @@ bot.post("/reaction", async (req, res) => {
 });
 bot.post("/reply", async (req, res) => {
   const data = parse(
-    { actor, id, photo, content: z.string().trim().min(1).max(4096) },
+    { actor, id, photo, digest, content: z.string().trim().min(1).max(4096) },
     req.body,
   );
   const r = routeFor(data.id, data.actor);
@@ -280,53 +305,31 @@ bot.post("/reply", async (req, res) => {
     403,
     "missing",
   );
-  const flags = inspectMessage(data, cfg);
   check(
     !r.used && !r.thread.closed && r.thread.last === data.id,
     404,
     "expired",
   );
-  r.used = true;
-  const msg = await Message.create({
-    messageType: data.photo ? "photo" : "text",
-    content: data.content,
-    flags,
-    expiresAt: new Date(Date.now() + 3600000),
-  });
-  routes.set(msg.id, {
-    thread: r.thread,
-    previous: data.id,
-    to: r.from,
-    from: data.actor,
-    until: Date.now() + 86400000,
-  });
-  res.json({ id: msg.id, chat: r.from, content: data.content });
+  res.json(
+    await prepare(data, cfg, undefined, {
+      thread: r.thread,
+      previous: data.id,
+      to: r.from,
+    }),
+  );
 });
 bot.post("/messages", async (req, res) => {
   const data = parse(
-    { actor, code, photo, content: z.string().trim().min(1).max(4096) },
+    { actor, code, photo, digest, content: z.string().trim().min(1).max(4096) },
     req.body,
   );
   const { owner, cfg } = await resolve(data.actor, data.code);
-  const flags = inspectMessage(data, cfg);
-  const message = await Message.create({
-    messageType: data.photo ? "photo" : "text",
-    recipientId: owner._id,
-    content: data.content,
-    flags,
-    expiresAt: new Date(Date.now() + 3600000),
-  });
-  routes.set(message.id, {
-    thread: { history: [] },
-    to: owner.telegramId,
-    from: data.actor,
-    until: Date.now() + 86400000,
-  });
-  res.json({
-    id: message.id,
-    chat: owner.telegramId,
-    content: message.content,
-  });
+  res.json(
+    await prepare(data, cfg, owner._id, {
+      thread: { history: [] },
+      to: owner.telegramId,
+    }),
+  );
 });
 bot.post("/delivery", async (req, res) => {
   const data = parse(
@@ -357,11 +360,13 @@ bot.post("/delivery", async (req, res) => {
     );
     if (route && !route.confirmed) {
       route.confirmed = true;
+      delete route.rollback;
       route.thread.last = data.id;
       route.thread.history.push(data.id);
       route.thread.history = route.thread.history.slice(-6);
     }
   } else if (!route?.confirmed) {
+    route?.rollback?.();
     const previous = routes.get(route?.previous);
     if (previous) previous.used = false;
     routes.delete(data.id);

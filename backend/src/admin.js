@@ -51,15 +51,17 @@ async function list(model, filter, page, fields = "") {
 const userFields =
   "username firstName createdAt isBlocked premiumUntil invites";
 async function received(items) {
-  return Promise.all(
-    items.map(async (u) => ({
-      ...u,
-      received: await Message.countDocuments({
-        recipientId: u._id,
+  const rows = await Message.aggregate([
+    {
+      $match: {
+        recipientId: { $in: items.map((u) => u._id) },
         delivered: true,
-      }),
-    })),
-  );
+      },
+    },
+    { $group: { _id: "$recipientId", n: { $sum: 1 } } },
+  ]);
+  const counts = new Map(rows.map((r) => [String(r._id), r.n]));
+  return items.map((u) => ({ ...u, received: counts.get(String(u._id)) || 0 }));
 }
 router.get(["/dashboard", "/messages/stats"], overview);
 router.get("/users", async (req, res) => {

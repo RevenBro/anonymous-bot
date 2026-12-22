@@ -175,6 +175,7 @@ test("Anonymous delivery, authorization and moderation", async (t) => {
       actor: "991",
       code,
       photo: true,
+      digest: "a".repeat(64),
       content: "📷 Rasm",
     })
   ).body;
