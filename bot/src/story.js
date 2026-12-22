@@ -14,6 +14,7 @@ const themes = [
   "Gullar",
   "Retro",
   "Tog‘lar",
+  "Sayyoralar",
 ];
 const palettes = [
   ["Yarim tun", "#070d31", "#474593"],
@@ -64,6 +65,21 @@ function art(style) {
         (i) =>
           `<rect x="${i * 13}" y="${i * 13}" width="${1080 - i * 26}" height="${1920 - i * 26}" rx="170" stroke="#ffe4b7" fill="none" stroke-width="6" opacity="${0.5 - i * 0.022}"/>`,
       );
+    case 6:
+      return (
+        '<circle cx="860" cy="238" r="99" fill="#ffe0a1"/><ellipse cx="860" cy="238" rx="163" ry="32" fill="none" stroke="white" stroke-width="11" transform="rotate(-24 860 238)"/><circle cx="84" cy="1620" r="210" fill="#ffaddb" opacity=".35"/>' +
+        repeat(
+          70,
+          (i) =>
+            '<circle cx="' +
+            ((i * 233) % 1080) +
+            '" cy="' +
+            ((i * i * 97) % 1920) +
+            '" r="' +
+            (2 + (i % 4)) +
+            '" fill="white" opacity=".74"/>',
+        )
+      );
     case 5:
       return (
         '<circle cx="880" cy="210" r="115" fill="#fff3c6" opacity=".86"/>' +
@@ -106,7 +122,7 @@ async function label(value, font, width, height, color) {
     .png()
     .toBuffer({ resolveWithObject: true });
 }
-export async function renderStory(text, link, design) {
+export async function renderStory(text, link, design, answer = "") {
   const [, a, b] = design < 3 ? colors[design] : palettes[(design - 3) % 5];
   const svg =
     Buffer.from(`<svg width="1080" height="1920" xmlns="http://www.w3.org/2000/svg">
@@ -137,7 +153,12 @@ export async function renderStory(text, link, design) {
   );
   const excerpt =
     pieces.length > 300 ? pieces.slice(0, 297).join("") + "…" : value;
-  await add(excerpt, 82, 774, 610, 815, "#1b1930");
+  const reply = answer.replace(/[\p{Cc}\s]+/gu, " ").trim();
+  if (reply) {
+    await add(excerpt, 64, 774, 300, 645, "#1b1930");
+    await add("MENING JAVOBIM", 32, 740, 46, 861, a);
+    await add(reply, 55, 774, 227, 1030, a);
+  } else await add(excerpt, 82, 774, 610, 815, "#1b1930");
   await add("Menga ham anonim yozing", 41, 930, 70, 1712);
   parts.push({ input: await qr(link, 248), left: 416, top: 1375 });
   return sharp(svg).composite(parts).jpeg({ quality: 92 }).toBuffer();
@@ -149,7 +170,7 @@ export function storyActions(bot, post, name) {
       "Stories uchun dizayn tanlang. Kartochkada xabar matni va shaxsiy QR-kodingiz bo‘ladi. 300 belgidan uzun matn qisqartiriladi. Suratning faqat izohi olinadi. Ulashishdan oldin matnni tekshiring.",
       Markup.inlineKeyboard([
         colors.map(([title], i) => button(title, "story:" + id + ":" + i)),
-        ...[0, 2, 4].map((offset) =>
+        ...[0, 2, 4, 6].map((offset) =>
           themes
             .slice(offset, offset + 2)
             .map((title, i) =>
@@ -160,7 +181,7 @@ export function storyActions(bot, post, name) {
       ]),
     );
   });
-  bot.action(/^theme:([a-f0-9]{24}):([0-5])$/, async (ctx) => {
+  bot.action(/^theme:([a-f0-9]{24}):([0-6])$/, async (ctx) => {
     const { premium } = await post("/plan", { actor: ctx.state.actor });
     if (!premium)
       return ctx.reply(
@@ -208,6 +229,17 @@ export function storyActions(bot, post, name) {
                       ctx.match[1] +
                       "&design=" +
                       design,
+                  ),
+                ],
+                [
+                  Markup.button.webApp(
+                    "✍️ Javob qo‘shish",
+                    process.env.RENDER_EXTERNAL_URL +
+                      "/mini/?story=" +
+                      ctx.match[1] +
+                      "&design=" +
+                      design +
+                      "&edit=1",
                   ),
                 ],
               ]

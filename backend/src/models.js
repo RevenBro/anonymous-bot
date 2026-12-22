@@ -25,6 +25,8 @@ export const User = make(
     premiumUntil: Date,
     design: { type: String, default: "iris" },
     invites: { type: Number, default: 0 },
+    storyOpens: { type: Number, default: 0 },
+    storySignups: { type: Number, default: 0 },
     isBlocked: { type: Boolean, default: false },
   },
   [{ createdAt: -1 }, { isBlocked: 1 }, { username: 1 }],

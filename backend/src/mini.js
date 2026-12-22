@@ -64,13 +64,22 @@ export function mini({ post, telegram, renderStory }) {
     };
     if (action === "story") {
       const data = parse(
-        { id, design: z.number().int().min(0).max(32) },
+        {
+          id,
+          design: z.number().int().min(0).max(37),
+          answer: z.string().trim().max(160).optional(),
+        },
         input,
       );
-      const result = await call("story", data);
+      const result = await call("story", { id: data.id, design: data.design });
       const link =
         "https://t.me/" + process.env.BOT_USERNAME + "?start=" + result.code;
-      const image = await renderStory(result.text, link, data.design);
+      const image = await renderStory(
+        result.text,
+        link,
+        data.design,
+        data.answer,
+      );
       const key = randomBytes(32).toString("hex");
       if (cards.size >= 48) cards.delete(cards.keys().next().value);
       cards.set(key, { image, until: Date.now() + 300000 });

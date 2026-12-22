@@ -135,6 +135,8 @@ export function membership(bot, actor, available) {
       ...plan(user),
       prices: await currentPrices(),
       invites: user.invites,
+      storyOpens: user.storyOpens,
+      storySignups: user.storySignups,
       rewards,
       code: user.referralCode,
       alias: user.alias,

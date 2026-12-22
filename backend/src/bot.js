@@ -87,18 +87,26 @@ bot.post("/account", async (req, res) => {
     username,
     firstName,
     invite,
+    storySource,
   } = parse(
     {
       actor,
       username: z.string().max(64).optional(),
       firstName: z.string().max(256),
       invite: code.optional(),
+      storySource: code.optional(),
     },
     req.body,
   );
   const { cfg } = await available(who);
   const owner = await mongoose.connection.transaction(async (session) => {
     const existing = await User.findOne({ telegramId: who }).session(session);
+    if (!existing && storySource && !invite)
+      await User.updateOne(
+        { referralCode: storySource, isBlocked: false },
+        { $inc: { storySignups: 1 } },
+        { session },
+      );
     if (!existing && invite) {
       const inviter = await User.findOne({
         referralCode: invite,
@@ -123,6 +131,8 @@ bot.post("/account", async (req, res) => {
   res.json({
     code: owner.referralCode,
     alias: owner.alias,
+    storyOpens: owner.storyOpens,
+    storySignups: owner.storySignups,
     welcome: cfg.welcome,
     received: await Message.countDocuments({
       recipientId: owner._id,
@@ -184,7 +194,9 @@ bot.post("/questions", async (req, res) => {
 bot.post("/open", async (req, res) => {
   const data = parse({ actor, code: destination }, req.body);
   const target = decodeDestination(data.code);
-  const { cfg } = await resolve(data.actor, target.code);
+  const { cfg, owner } = await resolve(data.actor, target.code);
+  if (target.story)
+    await User.updateOne({ _id: owner._id }, { $inc: { storyOpens: 1 } });
   res.json({
     welcome: cfg.welcome,
     maxLength: cfg.maxLength,
@@ -226,7 +238,7 @@ bot.post("/story", async (req, res) => {
     actor: who,
     id: key,
     design,
-  } = parse({ actor, id, design: z.number().int().min(0).max(32) }, req.body);
+  } = parse({ actor, id, design: z.number().int().min(0).max(37) }, req.body);
   const { user } = await available(who);
   check(user, 404, "missing");
   const tier = plan(user);
@@ -245,7 +257,7 @@ bot.post("/story", async (req, res) => {
     400,
     "noCaption",
   );
-  res.json({ text: msg.content, code: user.referralCode });
+  res.json({ text: msg.content, code: "st_" + user.referralCode });
 });
 function participant(key, who) {
   const r = routes.get(key);

@@ -565,6 +565,12 @@ function App() {
             <p>Vaqt Toshkent bo‘yicha. Sanani ko‘rish uchun ustunni bosing.</p>
             <section>
               Taklif orqali qo‘shilganlar <b>{t.invites}</b>
+              <p>
+                Story havolasi ochilishi <b>{t.storyOpens || 0}</b>
+              </p>
+              <p>
+                Story orqali yangi hisoblar <b>{t.storySignups || 0}</b>
+              </p>
             </section>
           </>
         )}
@@ -576,7 +582,7 @@ function App() {
               {t.premium && <div>{date(t.until)} gacha</div>}Kuniga 200 ta xabar
               · 30 ta rasm
               <br />
-              90 kunlik arxiv · 33 ta Stories dizayni
+              90 kunlik arxiv · 38 ta Stories dizayni · Shaxsiy nom /nom
             </section>
             {Object.entries(t.prices).map(([n, price]) => (
               <button
@@ -674,6 +680,22 @@ function App() {
   );
 }
 function StoryPage({ id, design }) {
+  const [answer, write] = useState("");
+  const [saved, save] = useState("");
+  const [busy, lock] = useState(false);
+  const changed = answer.trim() !== saved;
+  async function preview() {
+    lock(true);
+    try {
+      setCard(await api("story", { id, design, answer: answer.trim() }));
+      save(answer.trim());
+      setNote("Kartochkani tekshiring. Javob faqat rasmga qo‘shildi.");
+    } catch {
+      setNote("Kartochka yangilanmadi. Birozdan so‘ng qayta urinib ko‘ring.");
+    } finally {
+      lock(false);
+    }
+  }
   const [card, setCard] = useState(null);
   const [note, setNote] = useState("Kartochka tayyorlanmoqda…");
   function open(data) {
@@ -694,7 +716,9 @@ function StoryPage({ id, design }) {
     api("story", { id, design })
       .then((data) => {
         setCard(data);
-        open(data);
+        if (query.get("edit") === "1")
+          setNote("Javobingiz hikoyada ko‘rinadi. U suhbatga yuborilmaydi.");
+        else open(data);
       })
       .catch(() =>
         setNote(
@@ -714,7 +738,31 @@ function StoryPage({ id, design }) {
               alt="QR-kodli kartochka"
               src={card.media}
             />
-            <button onClick={() => open(card)}>Storyga joylash</button>
+            <label>
+              Javobingiz · {answer.length}/160
+              <textarea
+                style={{
+                  display: "block",
+                  width: "100%",
+                  padding: 12,
+                  borderRadius: 14,
+                  font: "inherit",
+                }}
+                disabled={busy}
+                rows={3}
+                maxLength={160}
+                placeholder="Javob yozing…"
+                value={answer}
+                onChange={(e) => write(e.target.value)}
+              />
+            </label>
+            {changed ? (
+              <button disabled={busy} onClick={preview}>
+                {busy ? "Tayyorlanmoqda…" : "Kartochkani yangilash"}
+              </button>
+            ) : (
+              <button onClick={() => open(card)}>Storyga joylash</button>
+            )}
             <p>
               {card.widget
                 ? "Havola stikeri qo‘shiladi."
@@ -734,7 +782,7 @@ function StoryPage({ id, design }) {
               <Copy />
               Havolani nusxalash
             </button>
-            <a download="story.jpg" href={card.media}>
+            <a hidden={changed} download="story.jpg" href={card.media}>
               Rasmni saqlash
             </a>
           </>

@@ -108,6 +108,12 @@ try {
       design ? "https://t.me/unitbot?start=example" : undefined,
     );
   }
+  await p.goto("http://127.0.0.1:4219/mini/?story=abc&design=1&edit=1");
+  await p.locator("textarea").fill("Rahmat!");
+  assert.equal(await p.evaluate(() => window.story), undefined);
+  await button("Kartochkani yangilash").click();
+  await button("Storyga joylash").click();
+  assert.ok(await p.evaluate(() => window.story));
   assert.deepEqual(errors, []);
   console.log("Mini App mobile navigation and themes passed");
 } finally {

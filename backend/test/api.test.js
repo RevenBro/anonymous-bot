@@ -128,7 +128,7 @@ test("Anonymous delivery, authorization and moderation", async (t) => {
   await miniApi.get("/api/story/unknown.jpg").expect(404);
   assert.deepEqual((await bot("story", story)).body, {
     text: data.content,
-    code,
+    code: "st_" + code,
   });
   await bot("story", { ...story, actor }, 404);
   await bot("story", { ...story, design: 3 }, 403);
@@ -239,10 +239,19 @@ test("Anonymous delivery, authorization and moderation", async (t) => {
   await owner("patch", "users/" + uid + "/premium", { days: 0 }, 204);
   await bot("open", { actor, code: alias.alias });
   await bot("open", { actor, code });
+  await bot("open", { actor, code: "st_" + code });
   assert.equal((await bot("plan", { actor: profile.actor })).body.daily, 30);
   for (const who of ["711", "712", "712", "713"])
     await bot("account", { actor: who, firstName: "Guest", invite: code });
+  for (let i = 0; i < 2; i++)
+    await bot("account", {
+      actor: "714",
+      firstName: "Guest",
+      storySource: code,
+    });
   const tier = (await bot("plan", { actor: profile.actor })).body;
+  assert.equal(tier.storySignups, 1);
+  assert.equal(tier.storyOpens, 1);
   assert.equal(tier.invites, 3);
   assert.equal(tier.daily, 200);
   assert.equal(tier.archive, 90);
@@ -254,7 +263,7 @@ test("Anonymous delivery, authorization and moderation", async (t) => {
     (await bot("story", { ...story, id: extra.id, design: 32 })).body.text,
     "Hello",
   );
-  await bot("story", { ...story, id: extra.id, design: 33 }, 400);
+  await bot("story", { ...story, id: extra.id, design: 38 }, 400);
   const invoice = (await bot("invoice", { actor: profile.actor, days: 30 }))
     .body;
   assert.equal(invoice.stars, 65);

@@ -72,13 +72,14 @@ export function createBot(token, name, post) {
     if (ctx.callbackQuery) await ctx.answerCbQuery().catch(() => {});
     return next();
   });
-  async function account(ctx, action, invite) {
+  async function account(ctx, action, invite, storySource) {
     const actor = ctx.state.actor;
     sessions.delete(actor);
     const data = await post("/account", {
       actor,
       firstName: ctx.from.first_name,
       invite,
+      storySource,
       username: ctx.from.username,
     });
     const link = personalLink(name, data.alias || data.code);
@@ -103,7 +104,16 @@ export function createBot(token, name, post) {
         ]),
       );
     if (action === "stats")
-      return ctx.reply("📊 Qabul qilingan xabarlar: " + data.received, menu);
+      return ctx.reply(
+        "📊 Statistika\n\n📥 Qabul qilingan xabarlar: " +
+          data.received +
+          "\n📲 Story havolasi ochilishi: " +
+          data.storyOpens +
+          "\n🌱 Story orqali yangi hisoblar: " +
+          data.storySignups +
+          "\n\nTakroriy ochilishlar ham sanaladi. Yangi hisob faqat story orqali kelib, xabardan so‘ng shaxsiy havola olganda sanaladi.",
+        menu,
+      );
     return ctx.reply(
       data.welcome +
         "\n\n🔗 Shaxsiy havolangiz\n" +
@@ -154,6 +164,9 @@ export function createBot(token, name, post) {
     );
   }
   bot.command("menu", home);
+  bot.action(/^fromstory:([A-Za-z0-9_-]{22})$/, (ctx) =>
+    account(ctx, "link", undefined, ctx.match[1]),
+  );
   async function daily(ctx, index = 0) {
     sessions.delete(ctx.state.actor);
     const items = await post("/questions", { actor: ctx.state.actor });
@@ -207,7 +220,7 @@ export function createBot(token, name, post) {
         " kun\nRasmlar: " +
         (p.premium ? 30 : 3) +
         " ta/kun\nStories: " +
-        (p.premium ? 33 : 3) +
+        (p.premium ? 38 : 3) +
         " dizayn\n\n💎 Premium bilan havolangizga nom tanlaysiz. Kuniga 200 ta xabar, 30 ta rasm va 90 kunlik arxiv mavjud. Anonimlik ikkala tarifda ham saqlanadi.",
       keyboard([
         ...(p.premium
@@ -417,12 +430,14 @@ Xabar ostidan javob yoki reaksiya yuboring. /chats faol suhbatlarni ochadi. Ular
 4 · Arxiv va hikoyalar
 /menu → Arxiv → 🎨 Stories → dizayn → Storyga joylash. Kartochkada 300 belgigacha matn va QR-kod bo‘ladi. Suratning faqat izohi olinadi. Joylashdan oldin shaxsiy ma’lumotlarni tekshiring. Bosiladigan stiker Telegram Premium talab qiladi.
 
+“Javob qo‘shish” → 160 belgigacha yozing → “Kartochkani yangilash”. Javob hikoyaga tushadi, suhbatga yuborilmaydi. Statistikada story havolasining ochilishlari va xabardan keyin havola olgan yangi hisoblar alohida ko‘rinadi.
+
 5 · Ko‘proq javob olish
 /savol — kun savolini tanlang va ulashing. “Statistika” natijalarni ko‘rsatadi. “Ilovani ochish” orqali xabarlar, suhbatlar, grafiklar va ranglarni ko‘ring.
 
 6 · Tariflar
 Oddiy — kuniga 30 xabar, 3 rasm, 7 kunlik arxiv va 3 dizayn.
-💎 Premium — kuniga 200 xabar, 30 rasm, 90 kunlik arxiv, qo‘shimcha dizaynlar va /nom orqali shaxsiy nom. Hech bir tarif yuboruvchini ko‘rsatmaydi.
+💎 Premium — kuniga 200 xabar, 30 rasm, 90 kunlik arxiv, 38 dizayn va /nom orqali shaxsiy nom. Masalan, aziz_01. Nom bir marta tanlanadi. Eski havola ham, nom ham Premium tugagach ishlaydi. Hech bir tarif yuboruvchini ko‘rsatmaydi.
 
 /premium — joriy narxlar, muddat, promokod va do‘st taklif qilish. Taklif orqali yangi hisob ochilsa, bonusga hisoblanadi. Stars to‘lovi bir martalik. /paysupport — to‘lov bo‘yicha adminga yozish.
 
@@ -626,7 +641,14 @@ Oddiy — kuniga 30 xabar, 3 rasm, 7 kunlik arxiv va 3 dizayn.
     return ctx.reply(
       "✅ Xabaringiz yetkazildi!\n\nSiz ham anonim xabar olmoqchimisiz? Shaxsiy havolangizni oling.",
       keyboard([
-        [button("🔗 Shaxsiy havolamni olish", "link")],
+        [
+          button(
+            "🔗 Shaxsiy havolamni olish",
+            /^st_[A-Za-z0-9_-]{22}$/.test(session.code)
+              ? "fromstory:" + session.code.slice(3)
+              : "link",
+          ),
+        ],
         [button("🏠 Asosiy menyu", "home")],
       ]),
     );
