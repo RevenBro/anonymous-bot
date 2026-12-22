@@ -66,7 +66,14 @@ test("Anonymous delivery, authorization and moderation", async (t) => {
   assert.equal((await bot("account", profile)).body.code, code);
   await bot("open", { actor: profile.actor, code }, 400);
   const actor = "98765432101";
-  const data = { actor, code, content: "Salom 🌙" };
+  const [prompt] = (await bot("questions", { actor: profile.actor })).body;
+  assert.equal(
+    (await bot("open", { actor, code: prompt.payload })).body.question,
+    prompt.question,
+  );
+  await bot("open", { actor: profile.actor, code: prompt.payload }, 400);
+  await bot("open", { actor, code: "q999_" + code }, 404);
+  const data = { actor, code: prompt.payload, content: "Salom 🌙" };
   await bot("open", { actor, code });
   await bot("messages", { ...data, content: " " }, 400);
   await bot("messages", { ...data, actor: { $ne: null } }, 400);
@@ -125,6 +132,7 @@ test("Anonymous delivery, authorization and moderation", async (t) => {
   assert.deepEqual((await bot("archive", { actor })).body.items, []);
   const archive = (await bot("archive", { actor: profile.actor })).body.items;
   assert.equal(archive[0]._id, id);
+  assert.equal(archive[0].question, prompt.question);
   assert.equal(archive[0].recipientId, undefined);
   assert.equal(
     (await bot("archive", { actor: profile.actor, before: id })).body.items

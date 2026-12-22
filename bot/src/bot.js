@@ -20,6 +20,7 @@ const menu = keyboard([
     : []),
   [button("💎 Premium", "premium"), button("🎁 Taklif qilish", "invite")],
   [button("🎟 Promokod", "promo")],
+  [button("✨ Kun savoli", "daily:0")],
   [button("💬 Suhbatlar", "chats"), button("📥 Arxiv", "archive")],
   [button("🔗 Havolam", "link"), button("🔳 QR-kod", "qr")],
   [button("📤 Havolani ulashish", "share"), button("📊 Statistikam", "stats")],
@@ -123,6 +124,7 @@ export function createBot(token, name, post) {
     sessions.set(actor, { code, until: Date.now() + 600000 });
     return ctx.reply(
       data.welcome +
+        (data.question ? "\n\n💬 " + data.question : "") +
         "\n\nAnonim xabaringizni yozing (ko‘pi bilan " +
         data.maxLength +
         " belgi) yoki bitta rasm yuboring. Yuz, manzil va yozuvlar sizni tanitishi mumkin.\nBekor qilish: /cancel",
@@ -137,6 +139,33 @@ export function createBot(token, name, post) {
     return ctx.reply("🏠 Asosiy menyu\nKerakli bo‘limni tanlang.", menu);
   }
   bot.command("menu", home);
+  async function daily(ctx, index = 0) {
+    sessions.delete(ctx.state.actor);
+    const items = await post("/questions", { actor: ctx.state.actor });
+    const { question, payload } = items[index % items.length];
+    const url = personalLink(name, payload);
+    const share =
+      "https://t.me/share/url?url=" +
+      encodeURIComponent(url) +
+      "&text=" +
+      encodeURIComponent(question + "\nAnonim javob yozing 💬");
+    const options = keyboard([
+      [Markup.button.url("📤 Savolni ulashish", share)],
+      [
+        button("🔄 Boshqa savol", "daily:" + ((index + 1) % items.length)),
+        button("🏠 Menyu", "home"),
+      ],
+    ]);
+    const text = "✨ Kun savoli\n\n" + question + "\n\n" + url;
+    if (
+      ctx.callbackQuery &&
+      ctx.callbackQuery.message?.text?.startsWith("✨ Kun savoli")
+    )
+      return ctx.editMessageText(text, options);
+    return ctx.reply(text, options);
+  }
+  bot.command("savol", (ctx) => daily(ctx));
+  bot.action(/^daily:(\d{1,2})$/, (ctx) => daily(ctx, Number(ctx.match[1])));
   storyActions(bot, post, name);
   bot.action(/^join:([A-Za-z0-9_-]{22})$/, (ctx) =>
     account(ctx, null, ctx.match[1]),
@@ -310,7 +339,12 @@ export function createBot(token, name, post) {
         dateStyle: "short",
         timeStyle: "short",
       });
-      const caption = "📥 " + date + " · Toshkent\n\n" + m.content;
+      const caption =
+        "📥 " +
+        date +
+        " · Toshkent\n\n" +
+        (m.question ? "💬 " + m.question + "\n\n" : "") +
+        m.content;
       const options = {
         protect_content: true,
         link_preview_options: { is_disabled: true },
@@ -461,7 +495,9 @@ export function createBot(token, name, post) {
       const caption =
         (session.id
           ? "↩️ Anonim javob!\n\n"
-          : "📨 Yangi anonim xabar oldingiz!\n\n") + msg.content;
+          : msg.question
+            ? "💬 " + msg.question + "\n\nAnonim javob:\n"
+            : "📨 Yangi anonim xabar oldingiz!\n\n") + msg.content;
       const options = {
         ...keyboard([
           reactions.map((emoji, i) =>

@@ -6,6 +6,7 @@ import { User, Message, Report, settings } from "./models.js";
 import { parse, id, check } from "./http.js";
 import { inspect, limit } from "./limits.js";
 import { membership, extend, rewards, plan } from "./premium.js";
+import { destination, decodeDestination, dailyQuestions } from "./questions.js";
 const code = z.string().regex(/^[A-Za-z0-9_-]{22}$/);
 const actor = z.string().regex(/^[1-9][0-9]{0,15}$/);
 const photo = z.boolean().optional();
@@ -28,6 +29,7 @@ async function prepare(data, cfg, recipientId, route) {
       recipientId,
       messageType: data.photo ? "photo" : "text",
       content: data.content,
+      question: data.question,
       flags,
       expiresAt: new Date(Date.now() + 3600000),
     });
@@ -37,7 +39,12 @@ async function prepare(data, cfg, recipientId, route) {
       rollback,
       until: Date.now() + 86400000,
     });
-    return { id: message.id, chat: route.to, content: data.content };
+    return {
+      id: message.id,
+      chat: route.to,
+      content: data.content,
+      question: data.question,
+    };
   } catch (error) {
     rollback();
     const prior = routes.get(route.previous);
@@ -132,10 +139,21 @@ async function resolve(who, ref) {
   check(!owner.equals(user), 400, "self");
   return { owner, cfg };
 }
+bot.post("/questions", async (req, res) => {
+  const data = parse({ actor }, req.body);
+  const { user } = await available(data.actor);
+  check(user, 404, "register");
+  res.json(dailyQuestions(user.referralCode));
+});
 bot.post("/open", async (req, res) => {
-  const data = parse({ actor, code }, req.body);
-  const { cfg } = await resolve(data.actor, data.code);
-  res.json({ welcome: cfg.welcome, maxLength: cfg.maxLength });
+  const data = parse({ actor, code: destination }, req.body);
+  const target = decodeDestination(data.code);
+  const { cfg } = await resolve(data.actor, target.code);
+  res.json({
+    welcome: cfg.welcome,
+    maxLength: cfg.maxLength,
+    question: target.question,
+  });
 });
 // Never persist the return address, even if the visitor owns another link.
 const routes = new Map();
@@ -157,7 +175,7 @@ bot.post("/archive", async (req, res) => {
     createdAt: { $gte: new Date(Date.now() - plan(user).archive * 86400000) },
     ...(data.before ? { _id: { $lt: data.before } } : {}),
   })
-    .select("content createdAt isReported photoId")
+    .select("content question createdAt isReported photoId")
     .sort({ _id: -1 })
     .limit(4)
     .lean();
@@ -320,10 +338,18 @@ bot.post("/reply", async (req, res) => {
 });
 bot.post("/messages", async (req, res) => {
   const data = parse(
-    { actor, code, photo, digest, content: z.string().trim().min(1).max(4096) },
+    {
+      actor,
+      code: destination,
+      photo,
+      digest,
+      content: z.string().trim().min(1).max(4096),
+    },
     req.body,
   );
-  const { owner, cfg } = await resolve(data.actor, data.code);
+  const target = decodeDestination(data.code);
+  const { owner, cfg } = await resolve(data.actor, target.code);
+  data.question = target.question;
   res.json(
     await prepare(data, cfg, owner._id, {
       thread: { history: [] },

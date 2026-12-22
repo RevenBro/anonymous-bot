@@ -3,6 +3,7 @@ import { z } from "zod";
 import { parse, check, id } from "./http.js";
 import { Message, User } from "./models.js";
 import { limit } from "./limits.js";
+import { dailyQuestions } from "./questions.js";
 
 export function identity(raw, token) {
   const params = new URLSearchParams(raw);
@@ -94,6 +95,7 @@ export function mini({ post, telegram }) {
       });
       return res.json({
         name: profile.first_name,
+        questions: dailyQuestions(tier.code),
         tier,
         total,
         days,
