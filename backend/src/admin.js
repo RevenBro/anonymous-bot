@@ -40,7 +40,7 @@ async function list(model, filter, page, fields = "") {
     model
       .find(filter)
       .select(fields)
-      .sort({ _id: -1 })
+      .sort({ createdAt: -1, _id: -1 })
       .skip((page - 1) * 15)
       .limit(15)
       .lean(),
@@ -71,7 +71,10 @@ router.get("/users", async (req, res) => {
   );
   const filter = dateFilter(date);
   if (q) {
-    const search = new RegExp(q.replace(/[.*+?^$()|[\]\\]/g, "\\$&"), "i");
+    const search = new RegExp(
+      q.replace(/^@/, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+      "i",
+    );
     filter.$or = [{ username: search }, { firstName: search }];
     if (id.safeParse(q).success) filter.$or.push({ _id: q });
   }

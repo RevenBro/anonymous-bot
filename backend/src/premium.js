@@ -1,6 +1,6 @@
 import { z } from "zod";
 import mongoose from "mongoose";
-import { User, Promo, Order, Ticket } from "./models.js";
+import { User, Promo, Order, Ticket, Tariffs } from "./models.js";
 import { parse, check, id } from "./http.js";
 import { limit } from "./limits.js";
 const day = 86400000;
@@ -11,7 +11,14 @@ const promoCode = z
   .regex(/^[A-Z0-9_-]{4,32}$/);
 const duration = z.number().int().min(1).max(365);
 export const rewards = { 3: 1, 5: 3, 10: 7, 25: 15, 50: 30 };
-const prices = { 7: 20, 30: 65, 90: 175, 180: 310, 365: 530 };
+const defaults = { 7: 20, 30: 65, 90: 175, 180: 310, 365: 530 };
+const priceSchema = Object.fromEntries(
+  Object.keys(defaults).map((k) => [k, z.number().int().min(1).max(10000)]),
+);
+async function currentPrices() {
+  const tariff = await Tariffs.findById("stars").lean();
+  return { ...defaults, ...tariff?.prices };
+}
 export function plan(user) {
   const premium = user?.premiumUntil > Date.now();
   return {
@@ -33,6 +40,7 @@ export async function extend(user, days, session) {
 }
 export function membership(bot, actor, available) {
   bot.post("/invoice", async (req, res) => {
+    const prices = await currentPrices();
     const data = parse({ actor, days: duration }, req.body);
     const { user } = await available(data.actor);
     check(user && prices[data.days], 400, "register");
@@ -125,7 +133,7 @@ export function membership(bot, actor, available) {
     check(user, 404, "register");
     res.json({
       ...plan(user),
-      prices,
+      prices: await currentPrices(),
       invites: user.invites,
       rewards,
       code: user.referralCode,
@@ -157,15 +165,48 @@ export function membership(bot, actor, available) {
   });
 }
 export function adminPlans(router, owner, change) {
+  router.patch("/prices", owner, async (req, res) => {
+    const prices = parse(priceSchema, req.body);
+    await change(req, "Premium prices updated", "XTR", (s) =>
+      Tariffs.findByIdAndUpdate(
+        "stars",
+        { $set: { prices } },
+        { session: s, upsert: true, returnDocument: "after" },
+      ),
+    );
+    res.sendStatus(204);
+  });
   router.get("/billing", owner, async (req, res) => {
-    const [tickets, orders] = await Promise.all([
+    const [prices, summary, tickets, orders] = await Promise.all([
+      currentPrices(),
+      Order.aggregate([
+        { $match: { paidAt: { $exists: true } } },
+        {
+          $group: { _id: null, total: { $sum: "$stars" }, count: { $sum: 1 } },
+        },
+      ]),
       Ticket.find().sort({ answer: 1, _id: -1 }).limit(100),
       Order.find({ paidAt: { $exists: true } })
         .select("paidAt days stars account")
         .sort({ paidAt: -1 })
         .limit(100),
     ]);
-    res.json({ tickets, orders });
+    res.json({
+      tickets,
+      orders,
+      prices,
+      total: summary[0]?.total || 0,
+      count: summary[0]?.count || 0,
+    });
+  });
+  router.get("/stars", owner, async (req, res) => {
+    const telegram = req.app.locals.telegram;
+    check(telegram, 503, "Balance unavailable");
+    const balance = await telegram
+      .callApi("getMyStarBalance", {})
+      .catch(() => null);
+    check(balance, 503, "Balance unavailable");
+    res.json({ amount: balance.amount + (balance.nanostar_amount || 0) / 1e9 });
   });
   router.patch("/tickets/:id", owner, async (req, res) => {
     const target = id.parse(req.params.id);

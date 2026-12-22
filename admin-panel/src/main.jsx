@@ -23,6 +23,27 @@ function Resource({ path, children }) {
     [busy, lock] = useState(false),
     [notice, say] = useState("");
   const key = path + "#" + version;
+  const polling = path.startsWith("/users?") || path === "/dashboard";
+  useEffect(() => {
+    if (!polling || busy) return;
+    let live = true;
+    const refresh = async () => {
+      if (document.hidden) return;
+      try {
+        const data = await api.get(path);
+        if (live) set({ key, data });
+      } catch {
+        if (live) say("Refresh failed. Try again.");
+      }
+    };
+    const timer = setInterval(refresh, 20000);
+    window.addEventListener("focus", refresh);
+    return () => {
+      live = false;
+      clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [path, key, busy, polling]);
   useEffect(() => {
     let live = true;
     const request =
@@ -124,7 +145,7 @@ function Listing({ kind, owner }) {
         <>
           <p>
             {users
-              ? "Search registered link owners by username, name or ID."
+              ? "Registered link owners · Refreshes every 20 seconds. Anonymous visitors are not listed."
               : "Only recipient-reported messages are shown. Flags are automated suggestions."}
           </p>
           <form

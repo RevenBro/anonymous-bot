@@ -239,6 +239,18 @@ test("Anonymous delivery, authorization and moderation", async (t) => {
   const invoice = (await bot("invoice", { actor: profile.actor, days: 30 }))
     .body;
   assert.equal(invoice.stars, 65);
+  const prices = { 7: 10, 30: 50, 90: 150, 180: 300, 365: 500 };
+  await owner("patch", "prices", { ...prices, 7: 0 }, 400);
+  await owner("patch", "prices", prices, 204);
+  assert.deepEqual((await owner("get", "billing")).body.prices, prices);
+  assert.equal(
+    (await bot("invoice", { actor: profile.actor, days: 30 })).body.stars,
+    50,
+  );
+  assert.equal(
+    (await owner("get", "users")).body.total,
+    await User.countDocuments(),
+  );
   const receipt = {
     actor: profile.actor,
     payload: invoice.payload,
@@ -288,6 +300,8 @@ test("Anonymous delivery, authorization and moderation", async (t) => {
   await staff("get", "settings", undefined, 403);
   await staff("get", "promos", undefined, 403);
   await staff("get", "billing", undefined, 403);
+  await staff("patch", "prices", prices, 403);
+  await staff("get", "stars", undefined, 403);
   await owner("post", "logout", {}, 204);
   await owner("get", "me", undefined, 401);
 });

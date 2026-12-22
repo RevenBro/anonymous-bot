@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { api } from "./api";
 
 import { Link } from "react-router-dom";
 const date = (v) =>
@@ -51,7 +52,7 @@ export function UsersTable({ items, run, owner }) {
             {items.map((u) => (
               <tr key={u._id}>
                 <td>{u._id}</td>
-                <td>{u.username ? "@" + u.username : "—"}</td>
+                <td>{u.username ? "@" + u.username : u.firstName || "—"}</td>
                 <td>{date(u.createdAt)}</td>
                 <td>{u.received}</td>
                 <td>
@@ -200,6 +201,69 @@ export function Reports({ items, run }) {
     </article>
   ));
 }
+function StarsPanel({ billing, run }) {
+  const [balance, setBalance] = useState("…");
+  function refresh() {
+    setBalance("…");
+    api
+      .get("/stars")
+      .then((b) => setBalance(b.amount + " ⭐"))
+      .catch(() => setBalance("Unavailable"));
+  }
+  React.useEffect(refresh, []);
+  return (
+    <section className="card grid gap-4">
+      <h2>Telegram Stars</h2>
+      <div>
+        Bot balance · <strong>{balance}</strong>{" "}
+        <button onClick={refresh}>Refresh</button>
+      </div>
+      <p>
+        Gross sales · {billing.total} ⭐ across {billing.count} payments
+      </p>
+      <form
+        className="grid gap-4"
+        key={JSON.stringify(billing.prices)}
+        onSubmit={(e) => {
+          e.preventDefault();
+          run(
+            "patch",
+            "/prices",
+            Object.fromEntries(
+              [...new FormData(e.currentTarget)].map(([k, v]) => [
+                k,
+                Number(v),
+              ]),
+            ),
+          );
+        }}
+      >
+        <h2>Premium prices (Stars)</h2>
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+          {Object.entries(billing.prices || {}).map(([days, value]) => (
+            <label key={days}>
+              {days} days
+              <input
+                className="w-full"
+                type="number"
+                required
+                min="1"
+                max="10000"
+                name={days}
+                defaultValue={value}
+              />
+            </label>
+          ))}
+        </div>
+        <p>
+          New invoices use the updated prices. Existing invoices keep their
+          original price until expiry.
+        </p>
+        <button className="primary">Save prices</button>
+      </form>
+    </section>
+  );
+}
 export function Settings({ config, admins, promos, billing, run }) {
   const keys = ["maxLength", "maxMessages", "intervalSeconds"];
   function save(e) {
@@ -215,6 +279,7 @@ export function Settings({ config, admins, promos, billing, run }) {
   }
   return (
     <>
+      <StarsPanel billing={billing} run={run} />
       <form className="grid gap-4" onSubmit={save}>
         <section className="card grid gap-4">
           <h2>General settings</h2>

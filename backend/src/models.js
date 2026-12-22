@@ -80,6 +80,10 @@ export const Admin = make("Admin", {
   isActive: { type: Boolean, default: true },
   version: { type: Number, default: 0 },
 });
+export const Tariffs = make("Tariffs", {
+  _id: String,
+  prices: { type: Map, of: Number },
+});
 export const Settings = make("Settings", {
   _id: String,
   enabled: { type: Boolean, default: true },

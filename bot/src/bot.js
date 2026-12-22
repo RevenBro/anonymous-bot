@@ -535,7 +535,13 @@ export function createBot(token, name, post) {
         if (n === 2) console.error("Delivery acknowledgement failed");
       }
     }
-    return ctx.reply("✅ Xabaringiz yetkazildi!", menu);
+    return ctx.reply(
+      "✅ Xabaringiz yetkazildi!\n\nSiz ham anonim xabar olmoqchimisiz? Shaxsiy havolangizni oling.",
+      keyboard([
+        [button("🔗 Shaxsiy havolamni olish", "link")],
+        [button("🏠 Asosiy menyu", "home")],
+      ]),
+    );
   });
   bot.catch(async (e, ctx) => {
     if (ctx.message?.successful_payment)

@@ -12,6 +12,7 @@ import { mini } from "./mini.js";
 import { errors, check } from "./http.js";
 export function createApp(webhook) {
   const app = express();
+  app.locals.telegram = webhook?.telegram;
   app.set("trust proxy", Number(process.env.TRUST_PROXY_HOPS || 0));
   const standard = helmet();
   const appHelmet = helmet({

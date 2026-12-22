@@ -378,7 +378,9 @@ function App() {
               [
                 4,
                 "Premium",
-                t.premium ? date(t.until) + " gacha" : "20 ⭐ dan",
+                t.premium
+                  ? date(t.until) + " gacha"
+                  : Math.min(...Object.values(t.prices)) + " ⭐ dan",
               ],
             ].map(([n, label, detail]) => {
               const Icon = pages[n][1];
